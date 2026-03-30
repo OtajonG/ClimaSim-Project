@@ -1,0 +1,617 @@
+package com.climasim.core;
+
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
+import org.joml.Vector4f;
+
+import com.climasim.core.input.MouseInput;
+
+/**
+ * ULTIMATE FREE CAMERA - Explore the entire solar system
+ */
+public class Camera {
+
+    public enum CameraMode {
+        ORBIT,  // Rotate around target
+        FLY     // Free spaceship movement
+    }
+    
+    private CameraMode mode = CameraMode.ORBIT;
+
+    // Shared
+    private Vector3f position;
+    private Vector3f up;
+    private Matrix4f viewMatrix;
+    private Matrix4f projectionMatrix;
+
+    // ORBIT MODE
+    private Vector3f target;
+    private float distance = 25.0f;
+    private float minDistance = 5.0f;
+    private float maxDistance = 500.0f;
+    private float zoomSpeed = 0.15f;
+    private float yaw = 0.0f;
+    private float pitch = 20.0f;
+    private float roll = 0.0f;
+    private Vector3f panOffset;
+
+    // FLY MODE
+    private Vector3f frontVector;
+    private Vector3f rightVector;
+    private float flyYaw = 0.0f;
+    private float flyPitch = 0.0f;
+    private float moveSpeed = 50.0f;
+    private float sprintMultiplier = 5.0f;
+    private float mouseSensitivity = 0.15f;
+    private boolean isSprinting = false;
+
+    // Projection
+    private float fov = 70.0f;
+    private float nearPlane = 0.1f;
+    private float farPlane = 2000.0f;
+
+    // Controls
+    private float rotationSpeed = 50.0f;
+    private float keyboardZoomSpeed = 15.0f;
+    private float panSpeed = 0.02f;
+
+    // Black Hole Journey
+    private boolean isJourneyingToBlackHole = false;
+    private float journeyTime = 0.0f;
+    private int journeyPhase = 0;
+    private Vector3f journeyStartPos = new Vector3f();
+    private Vector3f journeyTargetPos = new Vector3f(0, 0, -26000);
+    private float orbitAngle = 0.0f;
+    
+    private static final float PHASE_1_DURATION = 20.0f;
+    private static final float PHASE_2_DURATION = 25.0f;
+    private static final float PHASE_3_DURATION = 15.0f;
+    private static final float TOTAL_DURATION = PHASE_1_DURATION + PHASE_2_DURATION + PHASE_3_DURATION;
+
+    // Reset animation
+    private boolean isResetting = false;
+    private float resetProgress = 0.0f;
+    private Vector3f resetStartPos = new Vector3f();
+    private float resetStartYaw = 0.0f;
+    private float resetStartPitch = 0.0f;
+    private float resetStartRoll = 0.0f;
+    private float resetStartDistance = 25.0f;
+
+    public Camera() {
+        target = new Vector3f(0, 0, 0);
+        up = new Vector3f(0, 1, 0);
+        panOffset = new Vector3f(0, 0, 0);
+        
+        position = new Vector3f();
+        updatePosition();
+        
+        frontVector = new Vector3f(0, 0, -1);
+        rightVector = new Vector3f(1, 0, 0);
+
+        viewMatrix = new Matrix4f();
+        projectionMatrix = new Matrix4f();
+
+        updateViewMatrix();
+        System.out.println("📷 Camera initialized (ORBIT MODE)");
+    }
+
+    public void toggleMode() {
+        if (mode == CameraMode.ORBIT) {
+            mode = CameraMode.FLY;
+            
+            Vector3f direction = new Vector3f(target).sub(position).normalize();
+            flyYaw = (float) Math.toDegrees(Math.atan2(direction.x, direction.z));
+            flyPitch = (float) Math.toDegrees(Math.asin(direction.y));
+            
+            updateFlyVectors();
+            System.out.println("🚀 FLY MODE activated");
+        } else {
+            mode = CameraMode.ORBIT;
+            
+            Vector3f toTarget = new Vector3f(target).sub(position);
+            distance = toTarget.length();
+            distance = Math.max(minDistance, Math.min(maxDistance, distance));
+            
+            Vector3f dir = new Vector3f(position).sub(target).normalize();
+            float horizDist = (float) Math.sqrt(dir.x * dir.x + dir.z * dir.z);
+            
+            yaw = (float) Math.toDegrees(Math.atan2(dir.x, dir.z));
+            pitch = (float) Math.toDegrees(Math.atan2(dir.y, horizDist));
+            
+            updatePosition();
+            System.out.println("🌍 ORBIT MODE activated");
+        }
+    }
+
+    public void startBlackHoleJourney() {
+        isJourneyingToBlackHole = true;
+        journeyTime = 0.0f;
+        journeyPhase = 0;
+        orbitAngle = 0.0f;
+        journeyStartPos.set(position);
+        System.out.println("🚀 Starting Black Hole Journey - 60 seconds!");
+    }
+
+    public void returnToEarth() {
+        isJourneyingToBlackHole = false;
+        journeyTime = 0.0f;
+        journeyPhase = 0;
+        resetCamera();
+        System.out.println("🌍 Returning to Earth...");
+    }
+
+    public void update(MouseInput mouseInput, float deltaTime) {
+        if (isResetting) {
+            updateCameraReset(deltaTime);
+            updateViewMatrix();
+            return;
+        }
+        
+        if (isJourneyingToBlackHole) {
+            updateBlackHoleJourney(deltaTime);
+            updateViewMatrix();
+            return;
+        }
+
+        if (mode == CameraMode.ORBIT) {
+            updateOrbitMode(mouseInput, deltaTime);
+        } else {
+            updateFlyMode(mouseInput, deltaTime);
+        }
+
+        updateViewMatrix();
+    }
+
+    private void updateBlackHoleJourney(float deltaTime) {
+        journeyTime += deltaTime;
+
+        if (journeyTime <= PHASE_1_DURATION) {
+            journeyPhase = 1;
+            float t = journeyTime / PHASE_1_DURATION;
+            t = t * t * (3.0f - 2.0f * t);
+
+            float arcY = (float) Math.sin(t * Math.PI) * 500.0f;
+
+            position.set(
+                journeyStartPos.x + (journeyTargetPos.x - journeyStartPos.x) * t,
+                journeyStartPos.y + arcY,
+                journeyStartPos.z + (journeyTargetPos.z - journeyStartPos.z) * t
+            );
+
+            Vector3f dir = new Vector3f(journeyTargetPos).sub(position).normalize();
+            flyYaw = (float) Math.toDegrees(Math.atan2(dir.x, -dir.z));
+            flyPitch = (float) Math.toDegrees(Math.asin(dir.y));
+            updateFlyVectors();
+        } else if (journeyTime <= PHASE_1_DURATION + PHASE_2_DURATION) {
+            journeyPhase = 2;
+            float phaseTime = journeyTime - PHASE_1_DURATION;
+            float t = phaseTime / PHASE_2_DURATION;
+
+            orbitAngle = t * 450.0f;
+            float angleRad = (float) Math.toRadians(orbitAngle);
+
+            float orbitRadius = 300.0f - t * 100.0f;
+            float orbitHeight = 80.0f * (float) Math.sin(t * Math.PI * 2.0f);
+
+            position.set(
+                journeyTargetPos.x + orbitRadius * (float) Math.cos(angleRad),
+                journeyTargetPos.y + orbitHeight,
+                journeyTargetPos.z + orbitRadius * (float) Math.sin(angleRad)
+            );
+
+            Vector3f dir = new Vector3f(journeyTargetPos).sub(position).normalize();
+            flyYaw = (float) Math.toDegrees(Math.atan2(dir.x, -dir.z));
+            flyPitch = (float) Math.toDegrees(Math.asin(dir.y));
+            updateFlyVectors();
+        } else if (journeyTime <= TOTAL_DURATION) {
+            journeyPhase = 3;
+            float phaseTime = journeyTime - PHASE_1_DURATION - PHASE_2_DURATION;
+            float t = phaseTime / PHASE_3_DURATION;
+            t = t * t * t;
+
+            Vector3f phaseStart = new Vector3f(
+                journeyTargetPos.x + 200.0f,
+                journeyTargetPos.y + 40.0f,
+                journeyTargetPos.z
+            );
+            Vector3f phaseEnd = new Vector3f(
+                journeyTargetPos.x + 60.0f,
+                journeyTargetPos.y,
+                journeyTargetPos.z + 20.0f
+            );
+
+            position.set(
+                phaseStart.x + (phaseEnd.x - phaseStart.x) * t,
+                phaseStart.y + (phaseEnd.y - phaseStart.y) * t,
+                phaseStart.z + (phaseEnd.z - phaseStart.z) * t
+            );
+
+            Vector3f dir = new Vector3f(journeyTargetPos).sub(position).normalize();
+            flyYaw = (float) Math.toDegrees(Math.atan2(dir.x, -dir.z));
+            flyPitch = (float) Math.toDegrees(Math.asin(dir.y));
+            updateFlyVectors();
+        } else {
+            isJourneyingToBlackHole = false;
+            journeyPhase = 0;
+            System.out.println("✅ Journey complete! Press R to return to Earth.");
+        }
+    }
+
+    private void updateOrbitMode(MouseInput mouseInput, float deltaTime) {
+        if (mouseInput.isLeftButtonPressed()) {
+            yaw += mouseInput.getDisplVec().x * 0.5f;
+            pitch += mouseInput.getDisplVec().y * 0.5f;
+            pitch = Math.max(-89.0f, Math.min(89.0f, pitch));
+        }
+
+        if (mouseInput.isRightButtonPressed()) {
+            Vector3f right = new Vector3f();
+            Vector3f actualUp = new Vector3f();
+            getViewDirection().cross(up, right).normalize();
+            right.cross(getViewDirection(), actualUp).normalize();
+
+            panOffset.add(right.mul(-mouseInput.getDisplVec().x * panSpeed * distance * 0.01f));
+            panOffset.add(actualUp.mul(mouseInput.getDisplVec().y * panSpeed * distance * 0.01f));
+        }
+
+        float scrollDelta = mouseInput.getScrollDelta();
+        if (scrollDelta != 0) {
+            float zoomFactor = 1.0f + (scrollDelta * zoomSpeed);
+            distance *= zoomFactor;
+            distance = Math.max(minDistance, Math.min(maxDistance, distance));
+        }
+
+        updatePosition();
+    }
+
+    private void updateFlyMode(MouseInput mouseInput, float deltaTime) {
+        float mouseDeltaX = mouseInput.getDisplVec().x;
+        float mouseDeltaY = mouseInput.getDisplVec().y;
+
+        if (Math.abs(mouseDeltaX) > 0.01f || Math.abs(mouseDeltaY) > 0.01f) {
+            flyYaw -= mouseDeltaX * mouseSensitivity;
+            flyPitch -= mouseDeltaY * mouseSensitivity;
+            flyPitch = Math.max(-89.0f, Math.min(89.0f, flyPitch));
+            updateFlyVectors();
+        }
+
+        float scrollDelta = mouseInput.getScrollDelta();
+        if (scrollDelta != 0) {
+            moveSpeed += scrollDelta * 10.0f;
+            moveSpeed = Math.max(1.0f, Math.min(500.0f, moveSpeed));
+        }
+    }
+
+    public void processKeyboard(int key, float deltaTime, boolean isPressed) {
+        if (mode == CameraMode.ORBIT) {
+            if (isPressed) {
+                processOrbitKeyboard(key, deltaTime);
+            }
+        } else {
+            processFlyKeyboard(key, deltaTime, isPressed);
+        }
+    }
+
+    private void processOrbitKeyboard(int key, float deltaTime) {
+        float rotationAmount = rotationSpeed * deltaTime;
+        float zoomAmount = keyboardZoomSpeed * deltaTime;
+
+        // ✅ FIXED: Using expression switch (Java 14+)
+        switch (key) {
+            case 265 -> {
+                pitch += rotationAmount;
+                pitch = Math.min(89.0f, pitch);
+            }
+            case 264 -> {
+                pitch -= rotationAmount;
+                pitch = Math.max(-89.0f, pitch);
+            }
+            case 263 -> yaw -= rotationAmount;
+            case 262 -> yaw += rotationAmount;
+            case 87 -> {
+                distance -= zoomAmount;
+                distance = Math.max(minDistance, distance);
+            }
+            case 83 -> {
+                distance += zoomAmount;
+                distance = Math.min(maxDistance, distance);
+            }
+            case 81 -> roll -= rotationAmount;
+            case 69 -> roll += rotationAmount;
+            case 82 -> resetCamera();
+            case 65 -> panLeft(deltaTime);
+            case 68 -> panRight(deltaTime);
+            default -> {}
+        }
+        updatePosition();
+    }
+
+    private void processFlyKeyboard(int key, float deltaTime, boolean isPressed) {
+        if (key == 340) {
+            isSprinting = isPressed;
+            return;
+        }
+
+        if (!isPressed) {
+            return;
+        }
+
+        float speed = moveSpeed * deltaTime * (isSprinting ? sprintMultiplier : 1.0f);
+
+        // ✅ FIXED: Using expression switch
+        switch (key) {
+            case 87 -> position.add(new Vector3f(frontVector).mul(speed));
+            case 83 -> position.sub(new Vector3f(frontVector).mul(speed));
+            case 65 -> position.sub(new Vector3f(rightVector).mul(speed));
+            case 68 -> position.add(new Vector3f(rightVector).mul(speed));
+            case 32 -> position.add(new Vector3f(up).mul(speed));
+            case 341 -> position.sub(new Vector3f(up).mul(speed));
+            case 82 -> resetCamera();
+            default -> {}
+        }
+    }
+
+    public void resetCamera() {
+        isResetting = true;
+        resetProgress = 0.0f;
+        resetStartPos.set(position);
+        resetStartYaw = (mode == CameraMode.ORBIT) ? yaw : flyYaw;
+        resetStartPitch = (mode == CameraMode.ORBIT) ? pitch : flyPitch;
+        resetStartRoll = roll;
+        resetStartDistance = distance;
+        
+        isJourneyingToBlackHole = false;
+        journeyTime = 0.0f;
+        
+        System.out.println("🔄 Resetting camera...");
+    }
+
+    // ✅ FIXED: Method is now used in update()
+    private void updateCameraReset(float deltaTime) {
+        final float RESET_DURATION = 1.0f;
+        
+        resetProgress += deltaTime / RESET_DURATION;
+        
+        if (resetProgress >= 1.0f) {
+            resetProgress = 1.0f;
+            isResetting = false;
+            
+            position.set(0.0f, 0.0f, 25.0f);
+            distance = 25.0f;  // ✅ FIXED: Using 'distance' not 'orbitDistance'
+            yaw = 0.0f;         // ✅ FIXED: Using 'yaw' not 'orbitYaw'
+            pitch = 20.0f;      // ✅ FIXED: Using 'pitch' not 'orbitPitch'
+            roll = 0.0f;
+            flyYaw = 0.0f;
+            flyPitch = 0.0f;
+            panOffset.set(0, 0, 0);
+            
+            if (mode == CameraMode.FLY) {
+                mode = CameraMode.ORBIT;
+                System.out.println("🎥 Camera mode: ORBIT");
+            }
+            
+            updateFlyVectors();
+            updatePosition();
+            System.out.println("✅ Camera reset complete!");
+            return;
+        }
+        
+        float t = resetProgress;
+        t = 1.0f - (1.0f - t) * (1.0f - t);
+        
+        Vector3f targetPos = new Vector3f(0.0f, 0.0f, 25.0f);
+        position.set(
+            resetStartPos.x + (targetPos.x - resetStartPos.x) * t,
+            resetStartPos.y + (targetPos.y - resetStartPos.y) * t,
+            resetStartPos.z + (targetPos.z - resetStartPos.z) * t
+        );
+        
+        distance = resetStartDistance + (25.0f - resetStartDistance) * t;
+        yaw = resetStartYaw + (0.0f - resetStartYaw) * t;
+        pitch = resetStartPitch + (20.0f - resetStartPitch) * t;
+        roll = resetStartRoll + (0.0f - resetStartRoll) * t;
+        
+        flyYaw = resetStartYaw + (0.0f - resetStartYaw) * t;
+        flyPitch = resetStartPitch + (0.0f - resetStartPitch) * t;
+        updateFlyVectors();
+        
+        panOffset.lerp(new Vector3f(0, 0, 0), t);
+        updatePosition();
+    }
+
+    private void updateFlyVectors() {
+        float yawRad = (float) Math.toRadians(flyYaw);
+        float pitchRad = (float) Math.toRadians(flyPitch);
+
+        frontVector.x = (float) (Math.cos(pitchRad) * Math.sin(yawRad));
+        frontVector.y = (float) Math.sin(pitchRad);
+        frontVector.z = (float) (Math.cos(pitchRad) * Math.cos(yawRad));
+        frontVector.normalize();
+
+        rightVector = new Vector3f(frontVector).cross(up).normalize();
+    }
+
+    private void updatePosition() {
+        if (mode == CameraMode.FLY) {
+            return;
+        }
+
+        float yawRad = (float) Math.toRadians(yaw);
+        float pitchRad = (float) Math.toRadians(pitch);
+
+        position.x = target.x + distance * (float) (Math.cos(pitchRad) * Math.sin(yawRad));
+        position.y = target.y + distance * (float) Math.sin(pitchRad);
+        position.z = target.z + distance * (float) (Math.cos(pitchRad) * Math.cos(yawRad));
+
+        position.add(panOffset);
+    }
+
+    private void updateViewMatrix() {
+        if (mode == CameraMode.ORBIT) {
+            viewMatrix.identity().lookAt(position, new Vector3f(target).add(panOffset), up);
+            if (roll != 0.0f) {
+                viewMatrix.rotate((float) Math.toRadians(roll),
+                        new Vector3f(target).sub(position).normalize());
+            }
+        } else {
+            Vector3f lookTarget = new Vector3f(position).add(frontVector);
+            viewMatrix.identity().lookAt(position, lookTarget, up);
+        }
+    }
+
+    private Vector3f getViewDirection() {
+        return new Vector3f(target).sub(position).normalize();
+    }
+
+    private void panLeft(float dt) {
+        Vector3f right = new Vector3f();
+        getViewDirection().cross(up, right).normalize();
+        panOffset.add(right.mul(-panSpeed * 100.0f * dt));
+    }
+
+    private void panRight(float dt) {
+        Vector3f right = new Vector3f();
+        getViewDirection().cross(up, right).normalize();
+        panOffset.add(right.mul(panSpeed * 100.0f * dt));
+    }
+
+    public void updateProjection(int w, int h) {
+        projectionMatrix.identity().perspective(
+                (float) Math.toRadians(fov),
+                (float) w / h,
+                nearPlane,
+                farPlane);
+    }
+
+    public Matrix4f getViewMatrix() {
+        return viewMatrix;
+    }
+    
+    public Matrix4f getProjectionMatrix() {
+        return projectionMatrix;
+    }
+    
+    public Vector3f getPosition() {
+        return position;
+    }
+    
+    public CameraMode getMode() {
+        return mode;
+    }
+    
+    public float getMoveSpeed() {
+        return moveSpeed;
+    }
+    
+    public boolean isSprinting() {
+        return isSprinting;
+    }
+    
+    // ✅ ADD ALL THESE METHODS:
+
+    public float getYaw() {
+        return mode == CameraMode.ORBIT ? yaw : flyYaw;
+    }
+
+    public float getPitch() {
+        return mode == CameraMode.ORBIT ? pitch : flyPitch;
+    }
+
+    public void setYaw(float newYaw) {
+        if (mode == CameraMode.ORBIT) {
+            this.yaw = newYaw;
+        } else {
+            this.flyYaw = newYaw;
+        }
+    }
+
+    public void setPitch(float newPitch) {
+        // Clamp pitch to avoid gimbal lock
+        newPitch = Math.max(-89.0f, Math.min(89.0f, newPitch));
+        
+        if (mode == CameraMode.ORBIT) {
+            this.pitch = newPitch;
+        } else {
+            this.flyPitch = newPitch;
+        }
+        updateFlyVectors();  // Update direction vectors
+    }
+
+    // ADD TO Camera.java:
+
+    public void updateCameraMatrices() {
+        updatePosition();
+        updateViewMatrix();
+    }
+
+    public void setPosition(float x, float y, float z) {
+        position.set(x, y, z);
+        if (mode == CameraMode.ORBIT) {
+            updatePosition();
+        }
+        updateViewMatrix();
+    }
+    public float getDistance() {
+        return distance;
+    }
+
+    public void setDistance(float newDistance) {
+        this.distance = Math.max(1.0f, newDistance);  // Don't go below 1
+        if (mode == CameraMode.ORBIT) {
+            updatePosition();
+        }
+    }
+
+    public Vector3f getPanOffset() {
+        return new Vector3f(panOffset);
+    }
+    // ✅ ADD THIS METHOD TO Camera.java
+
+/**
+ * Get ray direction from screen coordinates (for particle picking)
+ * Add this method to your Camera class
+ */
+    public Vector3f getRayDirection(double mouseX, double mouseY, int screenWidth, int screenHeight) {
+        // Convert screen coordinates to normalized device coordinates (-1 to 1)
+        float x = (float) ((2.0 * mouseX) / screenWidth - 1.0);
+        float y = (float) (1.0 - (2.0 * mouseY) / screenHeight);
+        
+        // Create ray in clip space
+        Vector4f rayClip = new Vector4f(x, y, -1.0f, 1.0f);
+        
+        // Convert to eye space
+        Matrix4f invProj = new Matrix4f(projectionMatrix).invert();
+        Vector4f rayEye = invProj.transform(rayClip);
+        rayEye.z = -1.0f;
+        rayEye.w = 0.0f;
+        
+        // Convert to world space
+        Matrix4f invView = new Matrix4f(viewMatrix).invert();
+        Vector4f rayWorld = invView.transform(rayEye);
+        
+        // Normalize
+        Vector3f rayDir = new Vector3f(rayWorld.x, rayWorld.y, rayWorld.z);
+        rayDir.normalize();
+        
+        return rayDir;
+    }
+
+    public void setPanOffset(Vector3f offset) {
+        this.panOffset.set(offset);
+        if (mode == CameraMode.ORBIT) {
+            updatePosition();
+        }
+    }
+
+    public void setPanOffset(float x, float y, float z) {
+        this.panOffset.set(x, y, z);
+        if (mode == CameraMode.ORBIT) {
+            updatePosition();
+        }
+    }
+    public void setMode(Camera.CameraMode newMode) {
+        this.mode = newMode;
+        updatePosition();
+        updateViewMatrix();
+    }
+}

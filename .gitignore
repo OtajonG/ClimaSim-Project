@@ -1,0 +1,10 @@
+target/
+*.log
+*.class
+tts_env/
+narration_cache/
+ml_models/
+imgui.ini
+hs_err_pid*.log
+.idea/
+*.iml

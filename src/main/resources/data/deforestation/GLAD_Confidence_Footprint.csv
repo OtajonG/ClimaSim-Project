@@ -1,0 +1,5 @@
+﻿objectid,conf_2015,conf_2016,conf_2017,globalid,shape_Length,shape_Area
+16,http://gfw-gee-glad-export.s3.amazonaws.com/Africa_conf_2015n.tif,http://gfw-gee-glad-export.s3.amazonaws.com/Africa_conf_2016n.tif,http://gfw-gee-glad-export.s3.amazonaws.com/Africa_conf_2017n.tif,{2C1E5C5A-C8C5-42EE-8582-71560B43C73F},16375921.0697407,4405751825027.05
+17,http://gfw-gee-glad-export.s3.amazonaws.com/FE_conf2015m.tif,http://gfw-gee-glad-export.s3.amazonaws.com/FE_conf2016m.tif, ,{F83E8222-2341-44A1-9EAA-986875477C37},8746334.54779825,1018040120379.83
+18,http://gfw-gee-glad-export.s3.amazonaws.com/nsa_conf2015.tif,http://gfw-gee-glad-export.s3.amazonaws.com/nsa_conf2016.tif,http://gfw-gee-glad-export.s3.amazonaws.com/nsa_conf2017.tif,{742889DC-BFAE-475E-BA5D-B78F18A86BFA},39726728.6587749,13181137143678.8
+19,http://gfw-gee-glad-export.s3.amazonaws.com/SEA_conf_2015n.tif,http://gfw-gee-glad-export.s3.amazonaws.com/SEA_conf_2016n.tif,http://gfw-gee-glad-export.s3.amazonaws.com/SEA_conf_2017n.tif,{95CF7263-9B17-47E4-BF68-6C287F023633},101053485.502645,2734442265977.29
