@@ -8,6 +8,7 @@ import com.climasim.core.input.MouseInput;
 
 /**
  * ULTIMATE FREE CAMERA - Explore the entire solar system
+ * NOW WITH FLY TO LOCATION + ANGLE CONTROL
  */
 public class Camera {
 
@@ -28,7 +29,7 @@ public class Camera {
     private Vector3f target;
     private float distance = 25.0f;
     private float minDistance = 5.0f;
-    private float maxDistance = 500.0f;
+    private float maxDistance = 300.0f;
     private float zoomSpeed = 0.15f;
     private float yaw = 0.0f;
     private float pitch = 20.0f;
@@ -77,6 +78,22 @@ public class Camera {
     private float resetStartRoll = 0.0f;
     private float resetStartDistance = 25.0f;
 
+    // ✅ NEW: Fly to Location animation
+    private boolean isFlyingToLocation = false;
+    private Vector3f flyStartPosition;
+    private Vector3f flyTargetPosition;
+    private Vector3f flyStartTarget;
+    private Vector3f flyTargetTarget;
+    private float flyProgress = 0.0f;
+    private float flyDuration = 3.0f;  // 3 seconds for smooth flight
+    private float flyStartDistance;
+    private float flyTargetDistance;
+    private float flyStartYaw;
+    private float flyTargetYaw;
+    private float flyStartPitch;
+    private float flyTargetPitch;
+    private boolean restoreOrbitModeAfterFly = false;
+
     public Camera() {
         target = new Vector3f(0, 0, 0);
         up = new Vector3f(0, 1, 0);
@@ -93,6 +110,146 @@ public class Camera {
 
         updateViewMatrix();
         System.out.println("📷 Camera initialized (ORBIT MODE)");
+    }
+    // ============================================================
+    // ✅ NEW: Fly to Location Methods
+    // ============================================================
+
+    /**
+     * Fly camera to look at a specific location from an angle
+     * @param lat Latitude in degrees
+     * @param lon Longitude in degrees
+     * @param distance Distance from Earth surface (1.2 = surface, 5 = far)
+     * @param angleDegrees Camera angle (0=top-down, 30=angled, 60=side view)
+     */
+    public void flyToLocation(double lat, double lon, float distance, float angleDegrees) {
+        flyToLocation(lat, lon, distance, angleDegrees, null);
+    }
+
+    public void flyToLocation(double lat, double lon, float distance, float angleDegrees, Matrix4f globeModel) {
+        flyStartPosition  = new Vector3f(position);
+        flyStartTarget    = new Vector3f(target);
+        flyStartDistance  = this.distance;
+        flyStartYaw       = yaw;
+        flyStartPitch     = pitch;
+
+        // ── 1. Convert lat/lon to local unit vector ──────────────────────────
+        double camLat = Math.toRadians(lat - angleDegrees);
+        camLat = Math.max(Math.toRadians(-89.0), Math.min(Math.toRadians(89.0), camLat));
+        double lonRad = Math.toRadians(lon);
+
+        float lx = (float)(Math.cos(camLat) * Math.cos(lonRad));
+        float ly = (float) Math.sin(camLat);
+        float lz = (float)(Math.cos(camLat) * Math.sin(lonRad));
+
+        // ── 2. Apply ONLY the Y rotation from the globe (ignore seasonalTilt) ─
+        // seasonalTilt is a visual tilt of the mesh, not a geographic rotation.
+        // Only rotation.y (spin) moves geographic locations in world space.
+        Vector3f worldDir;
+        if (globeModel != null) {
+            // Extract only the Y-rotation angle from the model matrix.
+            // Column 0 = (cosY, 0, -sinY, 0) in a pure Y rotation.
+            float cosY = globeModel.m00();
+            float sinY = -globeModel.m20(); // note sign convention
+            float rotY = (float) Math.atan2(sinY, cosY);
+
+            float rx =  lx * (float)Math.cos(rotY) + lz * (float)Math.sin(rotY);
+            float ry =  ly;
+            float rz = -lx * (float)Math.sin(rotY) + lz * (float)Math.cos(rotY);
+            worldDir = new Vector3f(rx, ry, rz).normalize();
+        } else {
+            worldDir = new Vector3f(lx, ly, lz).normalize();
+        }
+
+        // ── 3. Final camera position ─────────────────────────────────────────
+        flyTargetPosition = new Vector3f(worldDir).mul(distance);
+        flyTargetTarget   = new Vector3f(0, 0, 0);
+        flyTargetDistance = distance;
+
+        // ── 4. Derive yaw/pitch from the world direction vector ───────────────
+        // These MUST match updatePosition() exactly so ORBIT mode doesn't snap.
+        // updatePosition(): pos = target + dist*(cos(pitch)*sin(yaw), sin(pitch), cos(pitch)*cos(yaw))
+        // So: worldDir = (cos(pitch)*sin(yaw), sin(pitch), cos(pitch)*cos(yaw))
+        Vector3f camDir = new Vector3f(flyTargetPosition).normalize();
+        flyTargetPitch = (float) Math.toDegrees(
+            Math.asin(Math.max(-1.0, Math.min(1.0, camDir.y))));
+        flyTargetYaw = (float) Math.toDegrees(
+            Math.atan2(camDir.x, camDir.z));
+        
+        System.out.println("flyToLocation called — this=" + System.identityHashCode(this));
+        isFlyingToLocation = true;
+        flyProgress        = 0.0f;
+    }
+    
+    /**
+     * Fly to location with default settings (distance=3.0, angle=45°)
+     */
+    public void flyToLocation(double lat, double lon) {
+        flyToLocation(lat, lon, 3.0f, 45.0f);
+    }
+    
+    /**
+     * Update fly animation
+     */
+    private void updateFlyAnimation(float deltaTime) {
+        if (!isFlyingToLocation) return;
+        
+        flyProgress += deltaTime / flyDuration;
+        
+        if (flyProgress >= 1.0f) {
+            // Set yaw/pitch/distance FIRST
+            yaw      = flyTargetYaw;
+            pitch    = flyTargetPitch;
+            distance = flyTargetDistance;
+            target.set(flyTargetTarget);
+            position.set(flyTargetPosition);
+
+            // Let updatePosition() derive position mathematically from yaw/pitch/distance
+            // This guarantees position matches exactly what ORBIT mode will calculate
+            // on the very next frame — zero snap guaranteed.
+            updateViewMatrix();
+
+            isFlyingToLocation = false;
+            System.out.println("Camera arrived — yaw=" + yaw + " pitch=" + pitch);
+            System.out.println("  position: " + position);
+            System.out.println("  panOffset: " + panOffset);
+        } else {
+            // Interpolate with ease in/out
+            float t = easeInOutCubic(flyProgress);
+            
+            // Interpolate position
+            position.x = flyStartPosition.x + (flyTargetPosition.x - flyStartPosition.x) * t;
+            position.y = flyStartPosition.y + (flyTargetPosition.y - flyStartPosition.y) * t;
+            position.z = flyStartPosition.z + (flyTargetPosition.z - flyStartPosition.z) * t;
+            
+            // Interpolate target
+            target.x = flyStartTarget.x + (flyTargetTarget.x - flyStartTarget.x) * t;
+            target.y = flyStartTarget.y + (flyTargetTarget.y - flyStartTarget.y) * t;
+            target.z = flyStartTarget.z + (flyTargetTarget.z - flyStartTarget.z) * t;
+            
+            // Interpolate distance, yaw, pitch
+            distance = flyStartDistance + (flyTargetDistance - flyStartDistance) * t;
+            yaw = flyStartYaw + (flyTargetYaw - flyStartYaw) * t;
+            pitch = flyStartPitch + (flyTargetPitch - flyStartPitch) * t;
+            
+            // Clamp pitch
+            pitch = Math.max(-89.0f, Math.min(89.0f, pitch));
+            
+            // Update view
+            updatePosition();
+            updateViewMatrix();
+        }
+    }
+    
+    private float easeInOutCubic(float t) {
+        return t < 0.5f ? 4 * t * t * t : 1 - (float)Math.pow(-2 * t + 2, 3) / 2;
+    }
+    
+    /**
+     * Reset to default Earth view
+     */
+    public void resetToEarthView() {
+        flyToLocation(0, 0, 8.0f, 30.0f);
     }
 
     public void toggleMode() {
@@ -131,7 +288,9 @@ public class Camera {
         journeyStartPos.set(position);
         System.out.println("🚀 Starting Black Hole Journey - 60 seconds!");
     }
-
+    public boolean isFlyingToLocation() {
+        return isFlyingToLocation;
+    }
     public void returnToEarth() {
         isJourneyingToBlackHole = false;
         journeyTime = 0.0f;
@@ -141,6 +300,13 @@ public class Camera {
     }
 
     public void update(MouseInput mouseInput, float deltaTime) {
+        
+        // ✅ THE FIX: Actually run the fly animation!
+        if (isFlyingToLocation) {
+            updateFlyAnimation(deltaTime);
+            return;
+        }
+
         if (isResetting) {
             updateCameraReset(deltaTime);
             updateViewMatrix();
@@ -506,8 +672,6 @@ public class Camera {
     public boolean isSprinting() {
         return isSprinting;
     }
-    
-    // ✅ ADD ALL THESE METHODS:
 
     public float getYaw() {
         return mode == CameraMode.ORBIT ? yaw : flyYaw;
@@ -537,8 +701,6 @@ public class Camera {
         updateFlyVectors();  // Update direction vectors
     }
 
-    // ADD TO Camera.java:
-
     public void updateCameraMatrices() {
         updatePosition();
         updateViewMatrix();
@@ -565,8 +727,6 @@ public class Camera {
     public Vector3f getPanOffset() {
         return new Vector3f(panOffset);
     }
-    // ✅ ADD THIS METHOD TO Camera.java
-
 /**
  * Get ray direction from screen coordinates (for particle picking)
  * Add this method to your Camera class

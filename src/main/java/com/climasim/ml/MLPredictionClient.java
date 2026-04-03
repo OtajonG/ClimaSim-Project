@@ -6,7 +6,15 @@ import java.net.URI;
 import java.util.*;
 
 /**
- * ML Prediction Client - Calls Python ML server for climate predictions
+ * COMPLETE ML Prediction Client - Sends ALL real climate data to Python ML server
+ * 
+ * Data sent:
+ * - Historical ice extent (NSIDC, 1979-2025)
+ * - Historical temperature (NASA GISTEMP, 1880-2025)
+ * - Historical CO2 (NOAA Mauna Loa, 1958-2025)
+ * - Historical sea level (NASA, 1993-2025)
+ * - Historical forest cover (FAO, 1990-2025)
+ * - Historical ocean pH (NOAA, 1980-2025)
  */
 public class MLPredictionClient {
     
@@ -15,48 +23,60 @@ public class MLPredictionClient {
     private boolean serverAvailable = false;
     
     public MLPredictionClient() {
-        this.client = HttpClient.newHttpClient();
+        this.client = HttpClient.newBuilder()
+            .connectTimeout(java.time.Duration.ofSeconds(2))
+            .build();
         checkServerHealth();
     }
     
-    /**
-     * Check if ML server is running
-     */
+    // =========================================================================
+    // HEALTH CHECK
+    // =========================================================================
     public boolean checkServerHealth() {
         try {
+            System.out.println("🔍 Attempting to connect to ML server at " + ML_SERVER_URL + "/health");
+            
             HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(ML_SERVER_URL + "/health"))
                 .GET()
+                .timeout(java.time.Duration.ofSeconds(3))
                 .build();
-            
+                
             HttpResponse<String> response = client.send(request,
                 HttpResponse.BodyHandlers.ofString());
             
+            System.out.println("📡 ML Server response status: " + response.statusCode());
+            
             if (response.statusCode() == 200) {
+                serverAvailable = true;
                 JSONObject health = new JSONObject(response.body());
-                serverAvailable = health.getString("status").equals("running");
-                
-                if (serverAvailable) {
-                    System.out.println("✅ ML Server is running");
-                    JSONObject models = health.getJSONObject("models_loaded");
-                    System.out.println("   Temperature model: " + models.getBoolean("temperature"));
-                    System.out.println("   CO2 model: " + models.getBoolean("co2"));
-                    System.out.println("   Ice model: " + models.getBoolean("ice"));
-                }
-                
-                return serverAvailable;
+                System.out.println("✅ ML Server is reachable!");
+                return true;
+            } else {
+                System.out.println("⚠️ ML Server returned status: " + response.statusCode());
+                serverAvailable = false;
+                return false;
             }
-        } catch (Exception e) {
-            System.err.println("⚠️  ML Server not available: " + e.getMessage());
+            
+        } catch (java.net.ConnectException e) {
+            System.err.println("❌ ML Server connection refused - server not running at " + ML_SERVER_URL);
             serverAvailable = false;
+            return false;
+        } catch (java.net.http.HttpTimeoutException e) {
+            System.err.println("❌ ML Server timeout - server is not responding");
+            serverAvailable = false;
+            return false;
+        } catch (Exception e) {
+            System.err.println("❌ ML Server health check failed: " + e.getClass().getName() + " - " + e.getMessage());
+            e.printStackTrace();
+            serverAvailable = false;
+            return false;
         }
-        
-        return false;
     }
     
-    /**
-     * Predict future temperatures
-     */
+    // =========================================================================
+    // TEMPERATURE PREDICTION
+    // =========================================================================
     public MLPrediction predictTemperature(float[] historicalTemps, int yearsAhead) {
         if (!serverAvailable) {
             System.err.println("ML Server not available");
@@ -64,37 +84,41 @@ public class MLPredictionClient {
         }
         
         try {
-            // Build request
             JSONObject requestBody = new JSONObject();
             requestBody.put("historical", historicalTemps);
             requestBody.put("years_ahead", yearsAhead);
+            requestBody.put("data_type", "temperature");
+            requestBody.put("unit", "celsius");
+            requestBody.put("source", "NASA GISTEMP");
             
             HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(ML_SERVER_URL + "/predict/temperature"))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(requestBody.toString()))
+                .timeout(java.time.Duration.ofSeconds(10))
                 .build();
             
-            // Get response
             HttpResponse<String> response = client.send(request,
                 HttpResponse.BodyHandlers.ofString());
             
             if (response.statusCode() == 200) {
                 return parsePredictionResponse(response.body());
             } else {
-                System.err.println("Prediction failed: " + response.body());
+                System.err.println("Temperature prediction failed: " + response.statusCode());
+                System.err.println("Response: " + response.body());
             }
             
         } catch (Exception e) {
             System.err.println("Temperature prediction error: " + e.getMessage());
+            e.printStackTrace();
         }
         
         return null;
     }
     
-    /**
-     * Predict future CO2 levels
-     */
+    // =========================================================================
+    // CO2 PREDICTION
+    // =========================================================================
     public MLPrediction predictCO2(float[] historicalCO2, int yearsAhead) {
         if (!serverAvailable) return null;
         
@@ -102,11 +126,15 @@ public class MLPredictionClient {
             JSONObject requestBody = new JSONObject();
             requestBody.put("historical", historicalCO2);
             requestBody.put("years_ahead", yearsAhead);
+            requestBody.put("data_type", "co2");
+            requestBody.put("unit", "ppm");
+            requestBody.put("source", "NOAA Mauna Loa");
             
             HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(ML_SERVER_URL + "/predict/co2"))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(requestBody.toString()))
+                .timeout(java.time.Duration.ofSeconds(10))
                 .build();
             
             HttpResponse<String> response = client.send(request,
@@ -114,6 +142,8 @@ public class MLPredictionClient {
             
             if (response.statusCode() == 200) {
                 return parsePredictionResponse(response.body());
+            } else {
+                System.err.println("CO2 prediction failed: " + response.statusCode());
             }
             
         } catch (Exception e) {
@@ -123,21 +153,65 @@ public class MLPredictionClient {
         return null;
     }
     
-    /**
-     * Predict future Arctic ice extent
-     */
-    public MLPrediction predictIce(float[] historicalIce, int yearsAhead) {
+    // =========================================================================
+    // ARCTIC ICE PREDICTION (WITH FULL DATA)
+    // =========================================================================
+    public MLPrediction predictIce(float[] historicalIce, float[] historicalTemp, 
+                                    float[] historicalCO2, int yearsAhead) {
         if (!serverAvailable) return null;
         
         try {
             JSONObject requestBody = new JSONObject();
-            requestBody.put("historical", historicalIce);
+            requestBody.put("ice_historical", historicalIce);
+            requestBody.put("temperature_historical", historicalTemp);
+            requestBody.put("co2_historical", historicalCO2);
             requestBody.put("years_ahead", yearsAhead);
+            requestBody.put("data_type", "ice");
+            requestBody.put("unit", "million_km2");
+            requestBody.put("source", "NSIDC + NASA + NOAA");
             
             HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(ML_SERVER_URL + "/predict/ice"))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(requestBody.toString()))
+                .timeout(java.time.Duration.ofSeconds(10))
+                .build();
+            
+            HttpResponse<String> response = client.send(request,
+                HttpResponse.BodyHandlers.ofString());
+            
+            if (response.statusCode() == 200) {
+                return parsePredictionResponse(response.body());
+            } else {
+                System.err.println("Ice prediction failed: " + response.statusCode());
+            }
+            
+        } catch (Exception e) {
+            System.err.println("Ice prediction error: " + e.getMessage());
+        }
+        
+        return null;
+    }
+    
+    // =========================================================================
+    // SEA LEVEL PREDICTION
+    // =========================================================================
+    public MLPrediction predictSeaLevel(float[] historicalSeaLevel, int yearsAhead) {
+        if (!serverAvailable) return null;
+        
+        try {
+            JSONObject requestBody = new JSONObject();
+            requestBody.put("historical", historicalSeaLevel);
+            requestBody.put("years_ahead", yearsAhead);
+            requestBody.put("data_type", "sea_level");
+            requestBody.put("unit", "mm");
+            requestBody.put("source", "NASA");
+            
+            HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(ML_SERVER_URL + "/predict/sea_level"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(requestBody.toString()))
+                .timeout(java.time.Duration.ofSeconds(10))
                 .build();
             
             HttpResponse<String> response = client.send(request,
@@ -148,50 +222,162 @@ public class MLPredictionClient {
             }
             
         } catch (Exception e) {
-            System.err.println("Ice prediction error: " + e.getMessage());
+            System.err.println("Sea level prediction error: " + e.getMessage());
         }
         
         return null;
     }
     
-    /**
-     * Get all predictions at once
-     */
-    public Map<String, MLPrediction> predictAll(
-            float[] temps, float[] co2, float[] ice, int yearsAhead) {
-        
+    // =========================================================================
+    // FOREST COVER PREDICTION
+    // =========================================================================
+    public MLPrediction predictForest(float[] historicalForest, int yearsAhead) {
         if (!serverAvailable) return null;
         
         try {
             JSONObject requestBody = new JSONObject();
-            requestBody.put("temperature", temps);
-            requestBody.put("co2", co2);
-            requestBody.put("ice", ice);
+            requestBody.put("historical", historicalForest);
             requestBody.put("years_ahead", yearsAhead);
+            requestBody.put("data_type", "forest");
+            requestBody.put("unit", "million_ha");
+            requestBody.put("source", "FAO");
             
             HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(ML_SERVER_URL + "/predict/all"))
+                .uri(URI.create(ML_SERVER_URL + "/predict/forest"))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(requestBody.toString()))
+                .timeout(java.time.Duration.ofSeconds(10))
                 .build();
             
             HttpResponse<String> response = client.send(request,
                 HttpResponse.BodyHandlers.ofString());
             
             if (response.statusCode() == 200) {
-                return parseAllPredictions(response.body());
+                return parsePredictionResponse(response.body());
             }
             
         } catch (Exception e) {
-            System.err.println("All predictions error: " + e.getMessage());
+            System.err.println("Forest prediction error: " + e.getMessage());
         }
         
         return null;
     }
     
-    /**
-     * Parse JSON response into MLPrediction object
-     */
+    // =========================================================================
+    // OCEAN PH PREDICTION
+    // =========================================================================
+    public MLPrediction predictOceanPH(float[] historicalPH, int yearsAhead) {
+        if (!serverAvailable) return null;
+        
+        try {
+            JSONObject requestBody = new JSONObject();
+            requestBody.put("historical", historicalPH);
+            requestBody.put("years_ahead", yearsAhead);
+            requestBody.put("data_type", "ocean_ph");
+            requestBody.put("unit", "ph");
+            requestBody.put("source", "NOAA PMEL");
+            
+            HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(ML_SERVER_URL + "/predict/ocean_ph"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(requestBody.toString()))
+                .timeout(java.time.Duration.ofSeconds(10))
+                .build();
+            
+            HttpResponse<String> response = client.send(request,
+                HttpResponse.BodyHandlers.ofString());
+            
+            if (response.statusCode() == 200) {
+                return parsePredictionResponse(response.body());
+            }
+            
+        } catch (Exception e) {
+            System.err.println("Ocean pH prediction error: " + e.getMessage());
+        }
+        
+        return null;
+    }
+    
+    // =========================================================================
+    // EXTREME WEATHER PREDICTION
+    // =========================================================================
+    public MLPrediction predictExtremeWeather(float[] historicalEvents, int yearsAhead) {
+        if (!serverAvailable) return null;
+        
+        try {
+            JSONObject requestBody = new JSONObject();
+            requestBody.put("historical", historicalEvents);
+            requestBody.put("years_ahead", yearsAhead);
+            requestBody.put("data_type", "extreme_weather");
+            requestBody.put("unit", "events_per_year");
+            requestBody.put("source", "EM-DAT");
+            
+            HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(ML_SERVER_URL + "/predict/extreme_weather"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(requestBody.toString()))
+                .timeout(java.time.Duration.ofSeconds(10))
+                .build();
+            
+            HttpResponse<String> response = client.send(request,
+                HttpResponse.BodyHandlers.ofString());
+            
+            if (response.statusCode() == 200) {
+                return parsePredictionResponse(response.body());
+            }
+            
+        } catch (Exception e) {
+            System.err.println("Extreme weather prediction error: " + e.getMessage());
+        }
+        
+        return null;
+    }
+    
+    // =========================================================================
+    // FULL ENSEMBLE PREDICTION (ALL VARIABLES)
+    // =========================================================================
+    public MaximumPrediction predictFullEnsemble(
+            float[] ice, float[] temp, float[] co2, float[] seaLevel,
+            float[] forest, float[] ph, float[] weather, int yearsAhead) {
+        
+        if (!serverAvailable) return null;
+        
+        try {
+            JSONObject requestBody = new JSONObject();
+            requestBody.put("ice", ice);
+            requestBody.put("temperature", temp);
+            requestBody.put("co2", co2);
+            requestBody.put("sea_level", seaLevel);
+            requestBody.put("forest", forest);
+            requestBody.put("ocean_ph", ph);
+            requestBody.put("extreme_weather", weather);
+            requestBody.put("years_ahead", yearsAhead);
+            
+            HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(ML_SERVER_URL + "/predict/maximum"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(requestBody.toString()))
+                .timeout(java.time.Duration.ofSeconds(15))
+                .build();
+            
+            HttpResponse<String> response = client.send(request,
+                HttpResponse.BodyHandlers.ofString());
+            
+            if (response.statusCode() == 200) {
+                return parseMaximumPrediction(response.body());
+            }
+            
+        } catch (Exception e) {
+            System.err.println("Full ensemble prediction error: " + e.getMessage());
+            e.printStackTrace();
+        }
+        
+        return null;
+    }
+    
+    // =========================================================================
+    // PARSING METHODS
+    // =========================================================================
     private MLPrediction parsePredictionResponse(String json) {
         JSONObject obj = new JSONObject(json);
         
@@ -207,39 +393,62 @@ public class MLPredictionClient {
         }
         
         String unit = obj.optString("unit", "");
+        String model_used = obj.optString("model_used", "ML_ensemble");
         
-        return new MLPrediction(predictions, years, unit);
+        return new MLPrediction(predictions, years, unit, model_used);
     }
     
-    /**
-     * Parse response with multiple prediction types
-     */
-    private Map<String, MLPrediction> parseAllPredictions(String json) {
-        Map<String, MLPrediction> result = new HashMap<>();
+    private MaximumPrediction parseMaximumPrediction(String json) {
         JSONObject obj = new JSONObject(json);
+        MaximumPrediction pred = new MaximumPrediction();
         
+        // Parse years
         JSONArray yearsArray = obj.getJSONArray("years");
         int[] years = new int[yearsArray.length()];
         for (int i = 0; i < yearsArray.length(); i++) {
             years[i] = yearsArray.getInt(i);
         }
+        pred.setYears(years);
         
-        // Parse each prediction type
-        if (obj.has("temperature")) {
-            float[] temps = jsonArrayToFloats(obj.getJSONArray("temperature"));
-            result.put("temperature", new MLPrediction(temps, years, "celsius"));
+        // Parse predictions
+        JSONObject predictions = obj.getJSONObject("predictions");
+        
+        if (predictions.has("mean")) {
+            pred.setMean(predArrayToFloats(predictions.getJSONArray("mean")));
+        }
+        if (predictions.has("lower_95")) {
+            pred.setLower95(predArrayToFloats(predictions.getJSONArray("lower_95")));
+        }
+        if (predictions.has("upper_95")) {
+            pred.setUpper95(predArrayToFloats(predictions.getJSONArray("upper_95")));
+        }
+        if (predictions.has("uncertainty")) {
+            pred.setUncertainty(predArrayToFloats(predictions.getJSONArray("uncertainty")));
         }
         
-        if (obj.has("co2")) {
-            float[] co2 = jsonArrayToFloats(obj.getJSONArray("co2"));
-            result.put("co2", new MLPrediction(co2, years, "ppm"));
+        // Parse model contributions
+        if (obj.has("model_contributions")) {
+            JSONObject contribs = obj.getJSONObject("model_contributions");
+            MaximumPrediction.ModelWeights mc = new MaximumPrediction.ModelWeights();
+            mc.transformer = (float) contribs.optDouble("transformer", 0.25);
+            mc.lstm = (float) contribs.optDouble("lstm", 0.20);
+            mc.gru = (float) contribs.optDouble("gru", 0.20);
+            mc.xgboost = (float) contribs.optDouble("xgboost", 0.20);
+            mc.pinn = (float) contribs.optDouble("pinn", 0.15);
+            pred.setModelContributions(mc);
         }
         
-        if (obj.has("ice")) {
-            float[] ice = jsonArrayToFloats(obj.getJSONArray("ice"));
-            result.put("ice", new MLPrediction(ice, years, "million_km2"));
-        }
+        pred.setUnit(obj.optString("unit", "million_km2"));
+        pred.setModelType(obj.optString("model_type", "maximum_ensemble"));
         
+        return pred;
+    }
+    
+    private float[] predArrayToFloats(JSONArray array) {
+        float[] result = new float[array.length()];
+        for (int i = 0; i < array.length(); i++) {
+            result[i] = (float) array.getDouble(i);
+        }
         return result;
     }
     

@@ -394,6 +394,7 @@ public class PolarIceData {
     public List<IceRecord> getSeptemberRecords(String region) {
         return getAllRecords(region, 9);
     }
+    
 
     public int getMinYear() { return minYear == Integer.MAX_VALUE ? 1979 : minYear; }
     public int getMaxYear() { return maxYear == Integer.MIN_VALUE ? 2025 : maxYear; }

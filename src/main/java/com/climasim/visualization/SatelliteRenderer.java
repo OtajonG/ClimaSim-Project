@@ -351,7 +351,7 @@ public class SatelliteRenderer {
         if (collisionCooldown > 0) return;
         collisionCooldown = 0.05f;
 
-        // Update positions
+        // Update all satellite positions first
         for (int i = 0; i < MAX_SATELLITES; i++) {
             if (satellites[i].active) {
                 satellites[i].position = computeSatellitePosition(satellites[i], time);
@@ -369,41 +369,54 @@ public class SatelliteRenderer {
             }
         }
 
-        // Debris-satellite collisions
+        // ✅ FIX: iterate over a SNAPSHOT so spawnExplosionDebris()
+        // can safely add to debrisField without ConcurrentModificationException
+        List<DebrisParticle> snapshot = new ArrayList<>(debrisField);
         List<DebrisParticle> toRemove = new ArrayList<>();
-        for (DebrisParticle debris : debrisField) {
+
+        for (DebrisParticle debris : snapshot) {
+
             // Keep debris in orbital shell
             float dist = debris.position.length();
             if (dist > EARTH_RADIUS + 0.9f) {
-                Vector3f pull = new Vector3f(debris.position).negate().normalize().mul(0.05f);
+                Vector3f pull = new Vector3f(debris.position)
+                    .negate().normalize().mul(0.05f);
                 debris.velocity.add(pull);
             }
 
+            // Check debris-satellite collision
+            boolean hit = false;
             for (int i = 0; i < MAX_SATELLITES; i++) {
                 if (!satellites[i].active) continue;
                 if (debris.position.distance(satellites[i].position) < 0.15f) {
                     triggerDebrisCollision(i, debris);
                     toRemove.add(debris);
+                    hit = true;
                     break;
                 }
             }
-        }
-        debrisField.removeAll(toRemove);
 
-        // Update debris physics
-        for (DebrisParticle d : debrisField) {
-            d.position.add(d.velocity.x * dt, d.velocity.y * dt, d.velocity.z * dt);
-            d.life -= dt;
-            d.size *= 0.999f;
+            if (!hit) {
+                // Update physics
+                debris.position.add(
+                    debris.velocity.x * dt,
+                    debris.velocity.y * dt,
+                    debris.velocity.z * dt
+                );
+                debris.life -= dt;
+                debris.size *= 0.999f;
+                if (debris.life <= 0) toRemove.add(debris);
+            }
         }
-        debrisField.removeIf(d -> d.life <= 0);
+
+        // Safe bulk removal after iteration is complete
+        debrisField.removeAll(toRemove);
 
         activeSatCount = getActiveSatelliteCount();
 
         if (activeSatCount == 0 && totalCollisions > 0) {
-            System.out.println("KESSLER COMPLETE — all " + totalCollisions + " satellites destroyed");
-            // NOTE: we do NOT set kesslerEventTriggered=false here
-            // so debris keeps rendering (user wants to see everything)
+            System.out.println("KESSLER COMPLETE — all " + totalCollisions
+                + " satellites destroyed, debris cloud remains");
         }
     }
 

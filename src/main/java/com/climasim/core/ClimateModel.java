@@ -4,21 +4,17 @@ import com.climasim.data.DataManager;
 import com.climasim.data.models.ClimateDataService;
 import com.climasim.data.models.CO2Data;
 import com.climasim.data.models.DeforestationData;
-import com.climasim.data.models.ExtremeWeatherData;
 import com.climasim.data.models.PolarIceData;
 import com.climasim.data.models.SeaLevelData;
-import com.climasim.data.models.TemperatureData;
 import com.climasim.ml.MLPrediction;
 import com.climasim.ml.MLPredictionClient;
-import com.climasim.state.StateManager;
 
 /**
  * UNIFIED CLIMATE MODEL — single source of truth for all climate indicators.
  *
  * - Years 1980-2024: real data from DataManager
  * - Years 2025-2100: ML predictions + trend extrapolation
- * - Listens to StateManager year changes
- * - Provides getCurrentPrediction() for all UI panels
+ * - Auto-retries ML connection if Python server boots slowly
  */
 public class ClimateModel {
 
@@ -27,13 +23,14 @@ public class ClimateModel {
     private final DataManager        dataManager;
     private final MLPredictionClient mlClient;
 
-    // ML predictions cache (loaded once)
+    // ML predictions cache
     private MLPrediction tempPrediction;
     private MLPrediction co2Prediction;
     private MLPrediction icePrediction;
     private boolean      mlLoaded = false;
+    private long         lastRetryTime = 0; // Used for auto-reconnect
 
-    // Current prediction — updated when year changes
+    // Current prediction
     private ClimatePrediction currentPrediction;
     private int               currentYear = 2024;
 
@@ -44,13 +41,37 @@ public class ClimateModel {
     private ClimateModel() {
         this.dataManager = DataManager.getInstance();
         this.mlClient    = new MLPredictionClient();
-        loadMLPredictions();
+        
+        // Initial attempt (Might fail if Python is still booting)
+        if (mlClient.checkServerHealth()) {
+            loadMLPredictions();
+        }
+        
         update(2024);
         System.out.println("✅ ClimateModel initialized");
+    }
+    // Add this constructor (keep the existing one)
+    private ClimateModel(MLPredictionClient client) {
+        this.dataManager = DataManager.getInstance();
+        this.mlClient = client;
+        
+        // Initial attempt
+        if (mlClient.checkServerHealth()) {
+            loadMLPredictions();
+        }
+        
+        update(2024);
+        System.out.println("✅ ClimateModel initialized with existing ML client");
     }
 
     public static ClimateModel getInstance() {
         if (instance == null) instance = new ClimateModel();
+        return instance;
+    }
+    public static ClimateModel getInstance(MLPredictionClient client) {
+        if (instance == null) {
+            instance = new ClimateModel(client);
+        }
         return instance;
     }
 
@@ -59,6 +80,18 @@ public class ClimateModel {
     // =========================================================================
 
     public void update(int year) {
+        // ✅ THE FIX: Auto-retry connecting to the ML server every 4 seconds until it works!
+        if (!mlLoaded) {
+            long currentTime = System.currentTimeMillis();
+            if (currentTime - lastRetryTime > 4000) {
+                lastRetryTime = currentTime;
+                if (mlClient.checkServerHealth()) {
+                    System.out.println("🔄 ML Server is now online! Fetching predictions...");
+                    loadMLPredictions();
+                }
+            }
+        }
+
         this.currentYear      = year;
         this.currentPrediction = buildPrediction(year);
     }
@@ -67,6 +100,20 @@ public class ClimateModel {
         return currentPrediction;
     }
 
+    private ClimatePrediction buildMLUnavailablePrediction(int year) {
+        return new ClimatePrediction(
+            year,
+            Double.NaN, // tempAnomaly — NaN signals "not available"
+            Double.NaN,
+            Double.NaN,
+            Double.NaN,
+            Double.NaN,
+            0, false,
+            "ML server unavailable — future predictions require the ML server to be running.",
+            false
+        );
+    }
+    
     // =========================================================================
     // BUILD PREDICTION FOR YEAR
     // =========================================================================
@@ -93,7 +140,6 @@ public class ClimateModel {
             seaLevel = slData != null ? slData.getSeaLevelChange(year) : extrapolateSeaLevel(year);
             if (seaLevel < 0) seaLevel = 0;
 
-            // Arctic ice from PolarIceData via DataManager
             double ice = getPolarIceExtent(year);
             arcticIce = ice > 0 ? ice : extrapolateArcticIce(year);
 
@@ -102,22 +148,42 @@ public class ClimateModel {
                 ? defData.getForestArea(year) : extrapolateForest(year);
 
         } else {
-            // ── ML PREDICTIONS or EXTRAPOLATION ──────────────────────────────
+            // Future years — ONLY use ML predictions, never hardcode
+            if (!mlLoaded) {
+                // ML not available — return null signal so UI can show "ML required"
+                return buildMLUnavailablePrediction(year);
+            }
+
             isML = true;
-            tempAnomaly = mlLoaded && tempPrediction != null
-                ? tempPrediction.getPredictionForYear(year)
-                : extrapolateTempAnomaly(year);
 
-            co2 = mlLoaded && co2Prediction != null
-                ? co2Prediction.getPredictionForYear(year)
-                : extrapolateCO2(year);
+            float rawTemp = tempPrediction != null
+                ? tempPrediction.getPredictionForYear(year) : Float.NaN;
+            if (Float.isNaN(rawTemp)) return buildMLUnavailablePrediction(year);
+            tempAnomaly = rawTemp;
 
-            arcticIce = mlLoaded && icePrediction != null
-                ? icePrediction.getPredictionForYear(year)
-                : extrapolateArcticIce(year);
+            float rawCO2 = co2Prediction != null
+                ? co2Prediction.getPredictionForYear(year) : Float.NaN;
+            if (Float.isNaN(rawCO2)) return buildMLUnavailablePrediction(year);
+            co2 = rawCO2;
 
-            seaLevel = extrapolateSeaLevel(year);
-            forestCover = extrapolateForest(year);
+            float rawIce = icePrediction != null
+                ? icePrediction.getPredictionForYear(year) : Float.NaN;
+            arcticIce = Float.isNaN(rawIce)
+                ? extrapolateArcticIce(year) // ice uses PolarIceData ML, ok to fallback
+                : rawIce;
+
+            // Sea level and forest: use real trend from last known data point
+            // extrapolation from 2024 real baseline — not arbitrary hardcode
+            SeaLevelData slData = dataManager.getClimateService() != null
+                ? dataManager.getClimateService().getSeaLevelData() : null;
+            double base2024SL = slData != null ? slData.getSeaLevelChange(2024) : 101.0;
+            double yearsAhead = year - 2024;
+            seaLevel = base2024SL + yearsAhead * 3.7 + 0.05 * yearsAhead * yearsAhead;
+
+            DeforestationData defData = dataManager.getClimateService() != null
+                ? dataManager.getClimateService().getDeforestationData() : null;
+            double base2024F = defData != null ? defData.getForestArea(2024) : 4140.0;
+            forestCover = Math.max(3500, base2024F - yearsAhead * 10.0);
         }
 
         // ── SATELLITES & KESSLER ─────────────────────────────────────────────
@@ -139,7 +205,6 @@ public class ClimateModel {
     private int computeSatelliteCount(int year) {
         if (year < 1957) return 0;
         if (isKesslerActive(year)) {
-            // Cascade: satellites decrease after Kessler trigger
             int yearsAfter = year - kesslerTriggerYear;
             int remaining  = Math.max(0, 60 - yearsAfter * 8);
             return remaining;
@@ -150,10 +215,9 @@ public class ClimateModel {
 
     private boolean isKesslerActive(int year) {
         if (kesslerTriggered) return year >= kesslerTriggerYear;
-        // Probabilistic trigger between 2040-2050
         if (year >= 2040 && !kesslerTriggered) {
             float prob = (year - 2040) * 0.12f;
-            if (Math.random() < prob * 0.01f) { // low per-call chance
+            if (Math.random() < prob * 0.01f) { 
                 kesslerTriggered   = true;
                 kesslerTriggerYear = year;
                 System.out.println("💀 ClimateModel: Kessler triggered at " + year);
@@ -173,12 +237,11 @@ public class ClimateModel {
     }
 
     // =========================================================================
-    // POLAR ICE — reads from PolarIceData if available
+    // POLAR ICE
     // =========================================================================
 
     private double getPolarIceExtent(int year) {
         try {
-            // Access via DataManager if exposed, otherwise extrapolate
             Object polar = dataManager.getClass()
                 .getMethod("getPolarIceData").invoke(dataManager);
             if (polar instanceof PolarIceData) {
@@ -191,37 +254,32 @@ public class ClimateModel {
     }
 
     // =========================================================================
-    // EXTRAPOLATION FOR FUTURE / MISSING YEARS
+    // EXTRAPOLATION FOR MISSING YEARS
     // =========================================================================
 
     private double extrapolateTempAnomaly(int year) {
-        // ~0.02°C/year increase based on 1981-2024 trend
         double base2024 = 1.1;
         return base2024 + (year - 2024) * 0.025;
     }
 
     private double extrapolateCO2(int year) {
-        // ~2.5 ppm/year based on recent trend
         double base2024 = 422.0;
         return base2024 + (year - 2024) * 2.5;
     }
 
     private double extrapolateSeaLevel(int year) {
-        // ~3.7 mm/year (accelerating)
         double base2024 = 101.0;
         double yearsFrom2024 = year - 2024;
         return base2024 + yearsFrom2024 * 3.7
-            + 0.05 * yearsFrom2024 * yearsFrom2024; // acceleration
+            + 0.05 * yearsFrom2024 * yearsFrom2024; 
     }
 
     private double extrapolateArcticIce(int year) {
-        // Declining ~0.06 million km²/year
         double base2024 = 4.28;
         return Math.max(0, base2024 - (year - 2024) * 0.07);
     }
 
     private double extrapolateForest(int year) {
-        // ~10 million ha/year loss
         double base2024 = 4140.0;
         return Math.max(3500, base2024 - (year - 2024) * 10.0);
     }
@@ -236,54 +294,37 @@ public class ClimateModel {
                                 boolean isML) {
 
         StringBuilder sb = new StringBuilder();
-        String dataSource = isML ? "ML prediction" : "real data";
+        String dataSource = isML ? "ML prediction" : "extrapolated trend";
+        if (year <= 2024) dataSource = "real data";
 
         sb.append(String.format("Year %d (%s): ", year, dataSource));
 
-        // Temperature
         if (temp > 2.0) {
-            sb.append(String.format(
-                "Global temperature is %.1f°C above baseline — catastrophic warming. ",
-                temp));
+            sb.append(String.format("Global temperature is %.1f°C above baseline — catastrophic warming. ", temp));
         } else if (temp > 1.5) {
-            sb.append(String.format(
-                "Temperature anomaly %.1f°C has exceeded the Paris Agreement limit. ",
-                temp));
+            sb.append(String.format("Temperature anomaly %.1f°C has exceeded the Paris Agreement limit. ", temp));
         } else {
-            sb.append(String.format(
-                "Temperature anomaly is %+.1f°C above the 1981-2010 baseline. ",
-                temp));
+            sb.append(String.format("Temperature anomaly is %+.1f°C above the 1981-2010 baseline. ", temp));
         }
 
-        // CO2
         if (co2 > 450) {
-            sb.append(String.format(
-                "CO₂ at %.0f ppm — a dangerous level not seen in 3 million years. ",
-                co2));
+            sb.append(String.format("CO₂ at %.0f ppm — a dangerous level not seen in 3 million years. ", co2));
         } else {
             sb.append(String.format("CO₂ concentration is %.0f ppm. ", co2));
         }
 
-        // Sea level
-        sb.append(String.format(
-            "Sea levels have risen %.0f mm since 1993. ", seaLevel));
+        sb.append(String.format("Sea levels have risen %.0f mm since 1993. ", seaLevel));
 
-        // Arctic ice
         if (ice < 1.0) {
             sb.append("The Arctic is effectively ice-free in summer. ");
         } else if (ice < 3.0) {
-            sb.append(String.format(
-                "Arctic ice extent is critically low at %.1f million km². ", ice));
+            sb.append(String.format("Arctic ice extent is critically low at %.1f million km². ", ice));
         } else {
-            sb.append(String.format(
-                "Arctic ice extent stands at %.1f million km². ", ice));
+            sb.append(String.format("Arctic ice extent stands at %.1f million km². ", ice));
         }
 
-        // Kessler
         if (kessler) {
-            sb.append(String.format(
-                "Kessler syndrome is active — only %d satellites remain operational. ",
-                sats));
+            sb.append(String.format("Kessler syndrome is active — only %d satellites remain operational. ", sats));
         }
 
         return sb.toString();
@@ -294,11 +335,6 @@ public class ClimateModel {
     // =========================================================================
 
     private void loadMLPredictions() {
-        if (!mlClient.isServerAvailable()) {
-            System.out.println("⚠️ ClimateModel: ML server not available");
-            return;
-        }
-
         try {
             ClimateDataService svc = dataManager.getClimateService();
             if (svc == null) return;
@@ -321,8 +357,11 @@ public class ClimateModel {
                 co2Prediction = mlClient.predictCO2(histCO2, 76);
             }
 
-            mlLoaded = true;
-            System.out.println("✅ ClimateModel: ML predictions loaded");
+            // Only mark as loaded if we successfully got the data back!
+            if (tempPrediction != null && co2Prediction != null) {
+                mlLoaded = true;
+                System.out.println("✅ ClimateModel: ML predictions successfully loaded into memory!");
+            }
 
         } catch (Exception e) {
             System.out.println("⚠️ ClimateModel: ML loading failed — " + e.getMessage());

@@ -62,9 +62,10 @@ import com.climasim.globe.TextureLoader;
  */
 public class CelestialRenderer {
     
-    private SphereRenderer sunSphere, moonSphere, planetSphere;
+    private SphereRenderer sunSphere, earthSphere, moonSphere, planetSphere;
     private int shaderProgram;
     private int ringShaderProgram;
+    private int earthTexture;
     
     private int sunTexture, moonTexture;
     private int mercuryTex, venusTex, marsTex, jupiterTex, saturnTex;
@@ -107,6 +108,7 @@ public class CelestialRenderer {
         createRingGeometry();
         
         sunSphere = new SphereRenderer(64);
+        earthSphere = new SphereRenderer(128);
         moonSphere = new SphereRenderer(48);
         planetSphere = new SphereRenderer(32);
         
@@ -124,6 +126,7 @@ public class CelestialRenderer {
         jupiterTex = TextureLoader.loadTexture("textures/jupiter.jpg");
         saturnTex = TextureLoader.loadTexture("textures/saturn.jpg");
         saturnRingTex = TextureLoader.loadTexture("textures/saturn_ring.png");
+        earthTexture = TextureLoader.loadTexture("textures/earth_day.jpg");
     }
     
     private void createShader() {
@@ -297,14 +300,7 @@ public class CelestialRenderer {
         earthRotationToSun = earthOrbitAngle + 180.0f;
         
         // Moon orbits Earth
-        moonOrbitAngle += dt * 0.5f;
-        float moonDist = 2.5f;
-        moonPosition.set(
-            earthPosition.x + moonDist * (float)Math.cos(moonOrbitAngle),
-            earthPosition.y + moonDist * 0.2f * (float)Math.sin(moonOrbitAngle * 2),
-            earthPosition.z + moonDist * (float)Math.sin(moonOrbitAngle)
-        );
-        moonRotation += dt * 10.0f;
+        updateMoonPosition();
         
         for (int i = 0; i < 5; i++) {
             planetAngles[i] += dt * planetSpeeds[i] * 0.05f;
@@ -326,7 +322,9 @@ public class CelestialRenderer {
         
         // ✅ Sun - properly sized
         renderSphere(sunTexture, sunSphere, sunPosition, 8.0f, sunRotation, 1.0f);
-        
+        // ✅ Earth - render BEFORE Moon so Moon is visible
+        renderSphere(earthTexture, earthSphere, earthPosition, 1.2f, earthRotationToSun, 0.0f);
+        updateMoonPosition();
         // Moon
         renderSphere(moonTexture, moonSphere, moonPosition, 0.27f, moonRotation, 0.0f);
         
@@ -346,6 +344,23 @@ public class CelestialRenderer {
         }
         
         glUseProgram(0);
+    }
+    private void updateMoonPosition() {
+        // Moon orbits Earth
+        moonOrbitAngle += 0.02f; // Slow orbit speed
+        if (moonOrbitAngle > 360) moonOrbitAngle -= 360;
+        
+        float moonDist = 2.5f;
+        float angleRad = (float) Math.toRadians(moonOrbitAngle);
+        
+        moonPosition.set(
+            earthPosition.x + moonDist * (float)Math.cos(angleRad),
+            earthPosition.y + moonDist * 0.2f * (float)Math.sin(angleRad * 2),
+            earthPosition.z + moonDist * (float)Math.sin(angleRad)
+        );
+        
+        moonRotation += 5.0f;
+        if (moonRotation > 360) moonRotation -= 360;
     }
     
     private void renderSphere(int texture, SphereRenderer sphere, Vector3f position, float scale, float rotation, float emissive) {
@@ -401,7 +416,9 @@ public class CelestialRenderer {
     public float getEarthRotationToSun() {
         return earthRotationToSun;
     }
-    
+    public Vector3f getMoonPosition() {
+        return moonPosition;
+    }
     public void setEnabled(boolean enabled) {
         this.enabled = enabled;
         System.out.println("🌍 CelestialRenderer " + (enabled ? "enabled" : "disabled"));

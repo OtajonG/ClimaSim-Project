@@ -26,6 +26,9 @@ import com.climasim.data.models.IssueUrgency;
 import com.climasim.data.models.Solution;
 import com.climasim.data.models.SolutionType;
 import com.climasim.data.models.YearlyClimateData;
+import com.climasim.core.ClimateModel;
+import com.climasim.core.ClimatePrediction;
+
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -1003,97 +1006,185 @@ public List<Solution> getSolutionsForIssue(String issueTitle) {
  */
 //This method creates GlobalHeatmapData from real temperature data//
 
+/**
+ * Get heatmap data for globe visualization.
+ *
+ * Years 1981-2024 : real NASA station data from realTemperatureData
+ * Years 2025-2100 : ClimateModel extrapolation / ML predictions
+ *                   placed at the same 15 real station coordinates
+ */
 public GlobalHeatmapData getHeatmapForYear(int year) {
     List<GlobalHeatmapData.RegionHeatPoint> heatPoints = new ArrayList<>();
-    
-    // Use 1981 as baseline since JSON data starts from 1981, not 1980
-    int baselineYear = 1981;
-    
-    System.out.println("\n=== Creating Heatmap for " + year + " (baseline: " + baselineYear + ") ===");
-    
-    // For each region with real data
-    for (Map.Entry<String, Map<Integer, Double>> entry : realTemperatureData.entrySet()) {
-        String regionName = entry.getKey();
-        Map<Integer, Double> yearlyTemps = entry.getValue();
-        
-        Double temp = yearlyTemps.get(year);
-        Double baselineTemp = yearlyTemps.get(baselineYear); // FIXED: Changed from 1980 to baselineYear
-        
-        if (temp != null && temp > -100) { // Valid temperature
-            // Calculate temperature change from baseline
-            double tempChange = 0.0;
-            if (baselineTemp != null && baselineTemp > -100) {
-                tempChange = temp - baselineTemp;
-            }
-            
-            // Get coordinates for this region
-            RegionCoordinates coords = regionCoordinates.get(regionName);
-            if (coords != null) {
-                GlobalHeatmapData.RegionHeatPoint point = new GlobalHeatmapData.RegionHeatPoint(
-                    regionName,
-                    coords.getLatitude(),
-                    coords.getLongitude(),
-                    temp,
-                    tempChange
-                );
-                heatPoints.add(point);
-                
-                // Debug first few points
-                if (heatPoints.size() <= 5) {
-                    System.out.println(String.format("  %-20s: %.2f°C (change: %+.2f°C)", 
-                        regionName, temp, tempChange));
+
+    System.out.println("\n=== Creating Heatmap for " + year
+        + " (baseline: 1981) ===");
+
+    if (year <= 2024) {
+        // ── REAL DATA PATH ────────────────────────────────────────────────
+        int baselineYear = 1981;
+
+        for (Map.Entry<String, Map<Integer, Double>> entry
+                : realTemperatureData.entrySet()) {
+
+            String regionName  = entry.getKey();
+            Map<Integer, Double> yearlyTemps = entry.getValue();
+
+            Double temp         = yearlyTemps.get(year);
+            Double baselineTemp = yearlyTemps.get(baselineYear);
+
+            if (temp != null && temp > -100) {
+                double tempChange = (baselineTemp != null && baselineTemp > -100)
+                    ? temp - baselineTemp : 0.0;
+
+                RegionCoordinates coords = regionCoordinates.get(regionName);
+                if (coords != null) {
+                    heatPoints.add(new GlobalHeatmapData.RegionHeatPoint(
+                        regionName,
+                        coords.getLatitude(),
+                        coords.getLongitude(),
+                        temp,
+                        tempChange
+                    ));
                 }
             }
         }
-    }
-    
-    // Also add data from YearlyClimateData regional temperatures
-    YearlyClimateData yearData = yearlyDataCache.get(year);
-    if (yearData != null && yearData.getRegionalTemperatures() != null) {
-        for (Map.Entry<String, Float> entry : yearData.getRegionalTemperatures().entrySet()) {
-            String regionName = entry.getKey();
-            Float temp = entry.getValue();
-            
-            // Skip if we already have this region from real data
-            boolean alreadyExists = heatPoints.stream()
-                .anyMatch(p -> p.getName().equals(regionName));
-            
-            if (!alreadyExists && temp != null) {
-                // Get baseline for this region
-                YearlyClimateData baselineData = yearlyDataCache.get(baselineYear); // FIXED: Changed from 1980
-                float baselineTemp = 14.0f; // Default
-                if (baselineData != null && baselineData.getRegionalTemperatures() != null) {
-                    baselineTemp = baselineData.getRegionalTemperatures()
-                        .getOrDefault(regionName, 14.0f);
-                }
-                
-                double tempChange = temp - baselineTemp;
-                
-                // Approximate coordinates for these regions
-                double[] coords = getApproximateCoordinates(regionName);
-                
-                GlobalHeatmapData.RegionHeatPoint point = new GlobalHeatmapData.RegionHeatPoint(
-                    regionName,
-                    coords[0], // latitude
-                    coords[1], // longitude
-                    temp,
-                    tempChange
-                );
-                heatPoints.add(point);
-                
-                // Debug additional points
-                if (heatPoints.size() <= 10) {
-                    System.out.println(String.format("  %-20s: %.2f°C (change: %+.2f°C) [procedural]", 
-                        regionName, temp, tempChange));
+
+        // Supplement with procedural regional data if available
+        YearlyClimateData yearData = yearlyDataCache.get(year);
+        if (yearData != null && yearData.getRegionalTemperatures() != null) {
+            for (Map.Entry<String, Float> entry
+                    : yearData.getRegionalTemperatures().entrySet()) {
+
+                String regionName = entry.getKey();
+                Float  temp       = entry.getValue();
+
+                boolean alreadyExists = heatPoints.stream()
+                    .anyMatch(p -> p.getName().equals(regionName));
+
+                if (!alreadyExists && temp != null) {
+                    YearlyClimateData baselineData =
+                        yearlyDataCache.get(baselineYear);
+                    float baselineTemp = 14.0f;
+                    if (baselineData != null
+                            && baselineData.getRegionalTemperatures() != null) {
+                        baselineTemp = baselineData.getRegionalTemperatures()
+                            .getOrDefault(regionName, 14.0f);
+                    }
+
+                    double[] coords = getApproximateCoordinates(regionName);
+                    heatPoints.add(new GlobalHeatmapData.RegionHeatPoint(
+                        regionName,
+                        coords[0], coords[1],
+                        temp,
+                        temp - baselineTemp
+                    ));
+
+                    if (heatPoints.size() <= 10) {
+                        System.out.println(String.format(
+                            "  %-20s: %.2f°C (change: %+.2f°C) [procedural]",
+                            regionName, temp, temp - baselineTemp));
+                    }
                 }
             }
         }
+
+    } else {
+        // ── FUTURE YEARS: use ClimateModel + real station coordinates ─────
+        // Get the global anomaly from ClimateModel for this year
+        com.climasim.core.ClimatePrediction prediction =
+            com.climasim.core.ClimateModel.getInstance().getCurrentPrediction();
+
+        double globalAnomaly = (prediction != null)
+            ? prediction.getTemperatureAnomaly() : extrapolateTempAnomaly(year);
+
+        // Place particles at every real station coordinate we know about,
+        // applying Arctic / Antarctic amplification where appropriate.
+        for (Map.Entry<String, RegionCoordinates> entry
+                : regionCoordinates.entrySet()) {
+
+            String           regionName = entry.getKey();
+            RegionCoordinates coords    = entry.getValue();
+
+            // Regional amplification factors based on climate science
+            double amplification = 1.0;
+            String lower = regionName.toLowerCase();
+            if (lower.contains("arctic") || lower.contains("alaska")
+                    || lower.contains("siberia")) {
+                amplification = 2.5; // Arctic amplification
+            } else if (lower.contains("antarctic")) {
+                amplification = 1.8;
+            } else if (lower.contains("pacific") || lower.contains("ocean")) {
+                amplification = 0.7; // Oceans warm slower
+            }
+
+            double regionalAnomaly = globalAnomaly * amplification;
+
+            // Approximate absolute temperature from last known real value
+            // plus the projected anomaly on top
+            Map<Integer, Double> stationData = realTemperatureData.get(regionName);
+            double lastKnownTemp = 14.0;
+            if (stationData != null) {
+                // Use 2024 as anchor (last real year)
+                Double anchor = stationData.get(2024);
+                if (anchor != null && anchor > -100) lastKnownTemp = anchor;
+            }
+            // Project forward: lastKnown + delta from 2024
+            double baseAnomaly2024 = (prediction != null)
+                ? 0.0   // already relative to current year
+                : extrapolateTempAnomaly(2024);
+            double projectedTemp = lastKnownTemp
+                + (regionalAnomaly - extrapolateTempAnomaly(2024) * amplification);
+
+            heatPoints.add(new GlobalHeatmapData.RegionHeatPoint(
+                regionName,
+                coords.getLatitude(),
+                coords.getLongitude(),
+                projectedTemp,
+                regionalAnomaly   // tempChange = regional anomaly
+            ));
+        }
+
+        // Also add the 8 broad procedural regions for fuller globe coverage
+        String[][] proceduralRegions = {
+            {"South America", "-15.0", "-60.0"},
+            {"Asia",          "35.0",  "100.0"},
+            {"Europe",        "50.0",  "10.0"},
+            {"Pacific Islands","0.0",  "-160.0"},
+            {"Africa",        "0.0",   "20.0"},
+            {"Australia",     "-25.0", "135.0"},
+            {"North America", "45.0",  "-100.0"},
+        };
+        for (String[] r : proceduralRegions) {
+            boolean exists = heatPoints.stream()
+                .anyMatch(p -> p.getName().equals(r[0]));
+            if (!exists) {
+                double lat = Double.parseDouble(r[1]);
+                double lon = Double.parseDouble(r[2]);
+                // Mild amplification for continental interiors
+                double anomaly = globalAnomaly * 1.1;
+                heatPoints.add(new GlobalHeatmapData.RegionHeatPoint(
+                    r[0], lat, lon,
+                    14.0 + anomaly,
+                    anomaly
+                ));
+            }
+        }
+
+        System.out.println("  [ML/extrapolation] global anomaly: "
+            + String.format("%+.2f°C", globalAnomaly)
+            + " for " + year);
     }
-    
+
     System.out.println("Total heat points created: " + heatPoints.size());
     System.out.println("=== Heatmap Complete ===\n");
-    
+
     return new GlobalHeatmapData(year, heatPoints);
+}
+
+/** Simple linear extrapolation used when ClimateModel isn't available */
+private double extrapolateTempAnomaly(int year) {
+    // ~0.025°C/year based on 1981-2024 trend, anchored at 2024 = 1.1°C
+    return 1.1 + (year - 2024) * 0.025;
 }
 
 /**

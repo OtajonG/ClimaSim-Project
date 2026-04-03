@@ -2,14 +2,11 @@ package com.climasim.ui.panels;
 
 import com.climasim.state.AppState;
 import com.climasim.state.StateManager;
-import com.climasim.data.models.*;
+
 import imgui.ImGui;
 import imgui.flag.ImGuiWindowFlags;
-import imgui.flag.ImGuiCol;
-import imgui.flag.ImGuiStyleVar;
 import imgui.type.ImInt;
-import java.util.List;
-
+import com.climasim.ui.UIManager;
 /**
  * Main globe panel with year input
  */
@@ -46,7 +43,7 @@ public class MainGlobePanel {
 
             // Timeline simulation button - Fixed method call
             if (ImGui.button("⏯️ Timeline Simulation", 200, 30)) {
-                stateManager.showTimelineView(); // This method exists in StateManager
+                UIManager.getInstance().navigateToTimeline();
             }
         }
         ImGui.end();
@@ -74,4 +71,5 @@ public class MainGlobePanel {
         }
         ImGui.end();
     }
+    
 }

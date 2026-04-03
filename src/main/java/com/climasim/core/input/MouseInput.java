@@ -1,7 +1,9 @@
 package com.climasim.core.input;
 
 import org.joml.Vector2f;
-import static org.lwjgl.glfw.GLFW.*;
+import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_1;
+import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_2;
+import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
 
 /**
  * Handles mouse input for 3D camera controls and UI interaction
@@ -108,5 +110,9 @@ public class MouseInput {
      */
     public double getY() {
         return currentPos.y;
+    }
+    public void clearDisplacement() {
+        displVec.set(0, 0);
+        scrollDelta = 0;
     }
 }

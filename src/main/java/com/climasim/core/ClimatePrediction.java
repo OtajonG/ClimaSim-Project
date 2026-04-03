@@ -49,4 +49,7 @@ public class ClimatePrediction {
     public boolean isKesslerActive()        { return kesslerActive; }
     public String  getSummary()             { return summary; }
     public boolean isMLPrediction()         { return isMLPrediction; }
+    public boolean isMLUnavailable() {
+        return Double.isNaN(temperatureAnomaly);
+    }
 }

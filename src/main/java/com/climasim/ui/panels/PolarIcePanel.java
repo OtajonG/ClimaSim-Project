@@ -28,12 +28,14 @@ public class PolarIcePanel {
     
     private MaximumPrediction maxPrediction;
     private Map<String, ScenarioPrediction> scenarioPredictions;
-    
+    private final ImBoolean isOpen = new ImBoolean(true);
     private int selectedYear = 2025;
     private boolean showUncertainty = true;
     private boolean showScenarios = false;
     private boolean showModelDetails = false;
-    
+    private int frameCount = 0;
+    private boolean activeNorthPole = true; // track which pole is shown
+
     private java.util.function.Consumer<Integer> yearChangeListener;
     
     public PolarIcePanel(PolarIceData iceData, StateManager stateManager, NarrationController narrator) {
@@ -53,6 +55,9 @@ public class PolarIcePanel {
     public void setYearChangeListener(java.util.function.Consumer<Integer> listener) {
         this.yearChangeListener = listener;
     }
+    public void setActivePole(boolean isNorth) {
+        this.activeNorthPole = isNorth;
+    }
     
     public void update(double dt) {
         // Not used in ImGui version
@@ -70,8 +75,15 @@ public class PolarIcePanel {
         
         // Add constraints to prevent window from being resized too small
         ImGui.setNextWindowSizeConstraints(400, 400, 800, 800);
-        
-        ImBoolean isOpen = new ImBoolean(true);
+        // Sync year from StateManager so polar ice panel matches timeline
+        int syncYear = stateManager.getSelectedYear();
+        if (syncYear != selectedYear) {
+            selectedYear = syncYear;
+        }
+        // Show current year from timeline
+        ImGui.textColored(0.4f, 0.9f, 1.0f, 1.0f,
+            "Year: " + selectedYear + " (controlled by Timeline)");
+        ImGui.separator();
         
         if (ImGui.begin("🧊 Polar Ice Analysis & ML Predictions", isOpen, 
                         ImGuiWindowFlags.None)) {
@@ -79,9 +91,6 @@ public class PolarIcePanel {
             // Create a scrollable region
             ImGui.beginChild("content", 0, -ImGui.getFrameHeightWithSpacing() - 10, 
                             false, ImGuiWindowFlags.AlwaysVerticalScrollbar);
-            
-            renderYearControl();
-            ImGui.separator();
             
             renderVisualizationOptions();
             ImGui.separator();
@@ -101,13 +110,21 @@ public class PolarIcePanel {
         }
         ImGui.end();
         
-        if (!isOpen.get()) {
+        // Only hide if user explicitly clicked the X button (isOpen goes false)
+        // Guard: don't hide on first frame — ImGui needs one frame to stabilize
+        if (!isOpen.get() && frameCount > 2) {
+            isOpen.set(true); // reset so it can reopen next time
             UIManager.getInstance().hidePanel("polarIce");
         }
+        frameCount++;
         
         if (showModelDetails) {
             renderModelDetailsPopup();
         }
+    }
+    public void resetPanel() {
+        isOpen.set(true);
+        frameCount = 0;
     }
     
     private void renderYearControl() {
@@ -379,9 +396,7 @@ public class PolarIcePanel {
             
             ImGui.sameLine();
             if (ImGui.button("Speak Now")) {
-                // Determine which pole is active (you need to track this)
-                boolean isNorth = true; // You need to get this from somewhere
-                narrator.onPolarIceActivated(isNorth, selectedYear);
+                narrator.onPolarIceActivated(activeNorthPole, selectedYear);
             }
             
             if (narrator.isPlaying()) {

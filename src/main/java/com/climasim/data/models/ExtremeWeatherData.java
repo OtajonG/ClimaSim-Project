@@ -62,19 +62,39 @@ public class ExtremeWeatherData {
                                     disastersByYear.put(year, disastersByYear.getOrDefault(year, 0) + 1);
                                     // After: disastersByYear.put(year, ...)
                                     // Add:
+                                    // REMOVE the entire inner try block that handles lat/lon and replace with:
                                     if (parts.length > 23) {
                                         try {
                                             String latStr = parts[22].trim().replace("\"", "");
                                             String lonStr = parts[23].trim().replace("\"", "");
+                                            String iso3   = parts.length > 9  ? parts[9].trim().replace("\"","")  : "";
+                                            String type   = parts.length > 5  ? parts[5].trim().replace("\"","")  : "Unknown";
+                                            String country= parts.length > 10 ? parts[10].trim().replace("\"","") : "Unknown";
+                                            String loc    = parts.length > 13 ? parts[13].trim().replace("\"","") : "";
+
+                                            float lat, lon;
+                                            boolean hasCoords = false;
+
+                                            // Try real coordinates from CSV first
                                             if (!latStr.isEmpty() && !lonStr.isEmpty()) {
-                                                float lat = Float.parseFloat(latStr);
-                                                float lon = Float.parseFloat(lonStr);
-                                                String type    = parts.length > 5  ? parts[5].trim().replace("\"","")  : "Unknown";
-                                                String country = parts.length > 10 ? parts[10].trim().replace("\"","") : "Unknown";
-                                                String loc     = parts.length > 13 ? parts[13].trim().replace("\"","") : "";
-                                                disasterEvents.add(new DisasterEvent(year, lat, lon, type, country, loc));
+                                                try {
+                                                    lat = Float.parseFloat(latStr);
+                                                    lon = Float.parseFloat(lonStr);
+                                                    hasCoords = true;
+                                                    disasterEvents.add(new DisasterEvent(year, lat, lon, type, country, loc));
+                                                } catch (NumberFormatException ignored) {}
                                             }
-                                        } catch (NumberFormatException ignored) {}
+
+                                            // Fallback: use real country centroid from countries.csv
+                                            if (!hasCoords) {
+                                                float[] coords = CountryCoordinates.getInstance().getCoords(iso3);
+                                                if (coords != null) {
+                                                    disasterEvents.add(new DisasterEvent(year, coords[0], coords[1], type, country, loc));
+                                                }
+                                                // If coords still null — we skip. No fake data.
+                                            }
+
+                                        } catch (Exception ignored) {}
                                     }
                                 }
                             }
