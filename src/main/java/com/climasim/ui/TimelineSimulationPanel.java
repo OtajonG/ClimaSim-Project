@@ -398,6 +398,50 @@ public class TimelineSimulationPanel {
         ImGui.textColored(0.7f, 0.7f, 0.9f, 1f, "Summary:");
         ImGui.textWrapped(p.getSummary());
     }
+    private void renderSectorTimelineData(int year) {
+        com.climasim.data.DataManager dm = com.climasim.data.DataManager.getInstance();
+        java.util.List<com.climasim.data.models.SectorData> data = dm.getSectorHistoricalData();
+
+        ImGui.spacing();
+        ImGui.textColored(0.4f, 0.8f, 1.0f, 1.0f, "Sector Performance " + year);
+        ImGui.separator();
+
+        // Electricity carbon intensity
+        data.stream()
+            .filter(d -> d.sector.equals("Electricity")
+                && d.indicator.contains("Emissions intensity")
+                && d.year == year && d.variable.equals("historic"))
+            .findFirst().ifPresent(d -> {
+                Double benchmark = dm.getSectorBenchmark("Electricity", "Emissions intensity");
+                String target = benchmark != null
+                    ? String.format(" | 1.5C target: %.0f %s", benchmark, d.unit) : "";
+                ImGui.text(String.format("Electricity intensity: %.1f %s%s", d.value, d.unit, target));
+            });
+
+        // Renewables share
+        data.stream()
+            .filter(d -> d.sector.equals("Electricity")
+                && d.indicator.contains("renewables")
+                && d.year == year && d.variable.equals("historic"))
+            .findFirst().ifPresent(d -> {
+                Double benchmark = dm.getSectorBenchmark("Electricity", "renewables");
+                String target = benchmark != null
+                    ? String.format(" | 1.5C target: %.0f%%", benchmark) : "";
+                ImGui.text(String.format("Renewables share: %.1f%%%s", d.value, target));
+            });
+
+        // EV market share
+        data.stream()
+            .filter(d -> d.sector.equals("Transport")
+                && d.indicator.contains("EV market share")
+                && d.year == year && d.variable.equals("historic"))
+            .findFirst().ifPresent(d -> {
+                Double benchmark = dm.getSectorBenchmark("Transport", "EV market share");
+                String target = benchmark != null
+                    ? String.format(" | 1.5C target: %.0f%%", benchmark) : "";
+                ImGui.text(String.format("EV market share: %.1f%%%s", d.value, target));
+            });
+    }
 
     // =========================================================================
     // FOCUSED MODE — only the active layer's indicator + narrative
@@ -407,6 +451,7 @@ public class TimelineSimulationPanel {
 
             case "temperature":
             case "global_warming": {
+                renderSectorTimelineData(stateManager.getSelectedYear());
                 double anomaly = p.getTemperatureAnomaly();
                 renderLargeIndicator("Global Temperature Anomaly",
                     String.format("%+.2f C above 1981-2010 baseline", anomaly),

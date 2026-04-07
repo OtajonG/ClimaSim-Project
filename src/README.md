@@ -1,267 +1,197 @@
-# 🌍 ClimaSim - Globe-Centric Climate Analysis Platform
+# ClimaSim - Interactive 3D Climate Visualization Platform
 
-A sophisticated 3D climate visualization platform that presents climate data through an interactive, realistic Earth globe with year-specific analysis (1980-2050) and micro-donation integration.
+## Addressing SDG 13: Climate Action
 
-## ✨ Features
-
-- **3D Interactive Globe**: Realistic Earth rendering with day/night textures, clouds, and specular highlights
-- **Year-Based Analysis**: Climate data visualization for any year from 1980 to 2050
-- **Issue Deep Dive**: Major climate issues with sub-issue breakdowns
-- **Timeline Simulation**: Watch climate changes evolve over time
-- **Solutions Visualization**: See the impact of climate solutions on the globe
-- **Micro-Donation Integration**: Support climate action with small, meaningful contributions
-- **Real-Time Rendering**: Smooth 60 FPS 3D graphics with orbit controls
-
-## 🛠️ Technology Stack
-
-- **Java 11+**: Core programming language
-- **LWJGL 3.3.3**: OpenGL bindings for 3D rendering
-- **JOML**: Math library for 3D transformations
-- **Dear ImGui**: Modern UI framework
-- **Jackson**: JSON data processing
-- **Maven**: Dependency management and build system
-
-## 📋 Prerequisites
-
-Before running ClimaSim, make sure you have:
-
-1. **Java 11 or higher** installed
-
-   ```bash
-   java -version
-   ```
-
-2. **Maven 3.6+** installed
-
-   ```bash
-   mvn -version
-   ```
-
-3. **Git** (to clone the repository)
-
-## 🚀 Quick Start
-
-### 1. Clone the Repository
-
-```bash
-git clone https://github.com/yourusername/climasim-project.git
-cd climasim-project
-```
-
-### 2. Build the Project
-
-```bash
-mvn clean compile
-```
-
-### 3. Run ClimaSim
-
-```bash
-mvn exec:java
-```
-
-Or alternatively:
-
-```bash
-mvn javafx:run
-```
-
-### 4. Package for Distribution
-
-```bash
-mvn clean package
-```
-
-This creates a standalone JAR in `target/climasim-project-1.0.0-shaded.jar`
-
-## 🎮 Controls
-
-- **Left Mouse + Drag**: Orbit around the Earth
-- **Mouse Wheel**: Zoom in/out
-- **UI Buttons**: Navigate through different views and years
-
-## 📁 Project Structure
-
-```
-climasim-project/
-├── src/main/java/com/climasim/
-│   ├── ClimaSimApp.java              # Main application entry
-│   ├── core/                         # Core rendering and application logic
-│   │   ├── Application.java          # Main loop and window management
-│   │   ├── Renderer.java             # OpenGL rendering
-│   │   ├── Camera.java               # 3D camera with orbit controls
-│   │   └── input/MouseInput.java     # Mouse interaction handling
-│   ├── globe/                        # 3D Earth globe implementation
-│   │   ├── Globe.java                # Main Earth object
-│   │   ├── GlobeShader.java          # GLSL shaders for realistic rendering
-│   │   └── GlobeMaterial.java        # Earth textures and materials
-│   ├── data/                         # Climate data management
-│   │   ├── DataManager.java          # Loads and manages climate data
-│   │   └── models/                   # Data models (YearlyClimateData, etc.)
-│   ├── state/                        # Application state management
-│   │   ├── StateManager.java         # Controls app flow between views
-│   │   └── AppState.java             # Available application states
-│   └── ui/                           # User interface components
-│       ├── UIManager.java            # Main UI coordinator
-│       └── panels/                   # Individual UI panels
-├── src/main/resources/
-│   ├── shaders/                      # GLSL shader files
-│   ├── textures/                     # Earth texture files
-│   └── data/                         # Climate data files
-└── pom.xml                           # Maven configuration
-```
-
-## 🔧 Development Setup
-
-### Adding Real Earth Textures
-
-Replace the placeholder textures in `src/main/resources/textures/` with high-resolution Earth textures:
-
-1. `earth_day.jpg` - Daytime Earth surface (4K+ recommended)
-2. `earth_night.jpg` - Nighttime Earth with city lights
-3. `earth_clouds.png` - Cloud layer with transparency
-4. `earth_specular.jpg` - Ocean specular map (black=land, white=ocean)
-5. `earth_normal.jpg` - Surface normal map for terrain detail
-
-### Climate Data
-
-Climate data is currently generated procedurally. To use real data:
-
-1. Update `src/main/resources/data/climate_data_1980_2050.json`
-2. Modify `DataManager.loadClimateData()` to parse your JSON format
-
-### Customizing the Globe
-
-- Modify `Globe.java` to adjust sphere quality (SPHERE_SEGMENTS)
-- Edit shader files in `resources/shaders/` for visual effects
-- Update `GlobeMaterial.java` for different material properties
-
-## 🌍 Application Flow
-
-1. **Welcome Screen**: Introduction to ClimaSim
-2. **Main View**: 3D globe with year input (1980-2050)
-3. **Issue Selection**: Major climate issues appear around the globe
-4. **Deep Dive**: Sub-issues and detailed data for selected problems
-5. **Solutions**: Climate solutions with impact visualization
-6. **Micro-Donations**: Support climate action with small contributions
-
-## 📊 Sample Data
-
-The application includes procedurally generated climate data covering:
-
-- **Global Warming**: Temperature rise, CO2 emissions, urban heat islands
-- **Deforestation**: Forest loss in Amazon, Indonesia, Central Africa
-- **Ocean Acidification**: Coral bleaching, marine ecosystem impacts
-- **Extreme Weather**: Hurricanes, droughts, floods, heat waves
-- **Ice Sheet Melting**: Sea level rise, glacier retreat, Arctic ice loss
-- **Biodiversity Loss**: Species extinction, habitat destruction
-
-## 🤝 Contributing
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
-
-## 📝 License
-
-This project is licensed under the MIT License - see the LICENSE file for details.
-
-## 🙋‍♂️ Support
-
-If you encounter any issues:
-
-1. Check that Java 11+ and Maven are properly installed
-2. Ensure your graphics drivers support OpenGL 3.3+
-3. Try running with `mvn clean compile exec:java -X` for detailed logs
-4. Create an issue on GitHub with system information and error logs
-
-## 🔮 Future Enhancements
-
-- Real-time climate data integration
-- VR/AR support for immersive globe interaction
-- Machine learning climate predictions
-- Blockchain-based micro-donation tracking
-- Multi-language support
-- Mobile app companion
+ClimaSim is an interactive 3D educational tool that visualizes historical and projected climate change data on a realistic, globe-centric interface. It uses real data from NASA, NOAA, NSIDC, FAO, EM-DAT, and the Climate Action Tracker.
 
 ---
 
-**ClimaSim** - Making climate data accessible, interactive, and actionable through the power of 3D visualization. 🌱
-
-Of course. Here is a complete README file that fully documents the ClimaSim project we built.
-🌍 ClimaSim - Globe-Centric Climate Analysis Platform
-
-ClimaSim is an interactive 3D educational tool that visualizes historical and projected climate change data on a realistic, globe-centric interface.
-
 ## About The Project
 
-This project was built to provide an engaging and intuitive way to explore the complexities of climate change. Instead of static charts and graphs, ClimaSim allows users to see the impact of climate issues over time on a dynamic 3D model of the Earth. Users can navigate a timeline from 1980 to 2050, select major climate issues, and even take simulated action through a micro-donation feature.
-Key Features:
+This project provides an engaging way to explore climate change. Users can see the impact of climate issues over time on a dynamic 3D model of Earth, navigate a timeline from 1980 to 2100, select major climate issues, explore machine learning predictions, and take action through climate solutions.
 
-- Realistic 3D Earth: A high-resolution, textured 3D globe with day/night cycles, specular ocean reflections, and dynamic clouds, rendered using LWJGL and OpenGL.
-- Interactive Timeline: A slider and playback controls allow users to seamlessly scrub through time from 1980 to 2050, updating data in real-time.
-- Dynamic Data Visualization: The UI panels are driven by a central DataManager that loads or procedurally generates climate data for each year.
-- State-Driven UI: The application uses a robust state machine (StateManager) to manage the user journey through different views, from the welcome screen to detailed analysis panels.
-- "Take Action" Feature: A DonationsPanel provides a simulated interface for users to contribute to various climate solutions, reinforcing the project's educational and motivational goals.
-  Built With
-- Java (JDK 17)
-- Maven - Dependency Management
-- LWJGL 3 - Core 3D Graphics (OpenGL)
-- Dear ImGui - User Interface
-- JOML - 3D Math Library
-- Jackson - JSON Data Processing
+### Key Features
+
+- Realistic 3D Earth with high-resolution textures, day/night cycles, clouds, and atmospheric scattering
+- Interactive timeline with year slider from 1980 to 2100
+- Temperature heat map particles showing global warming patterns
+- ML-powered future predictions using 5-model ensemble (Transformer, LSTM, GRU, XGBoost, Physics-Informed NN)
+- Kessler Syndrome simulation for satellite collisions
+- Polar ice cap visualization with real NSIDC satellite imagery
+- Country emissions particles from Climate Action Tracker data
+- Sector benchmarks for Paris-aligned 1.5C targets
+- Three view modes: Global, Continental, and Local location views
+- Celestial objects including Sun, Moon, and planets with accurate orbits
+- Solutions explorer with 100+ real climate solutions from Project Drawdown
+- Voice narration for climate data explanation
+- 95 percent confidence intervals for ML predictions
+- Tipping point detection for ice-free summer events
+
+### Built With
+
+- Java JDK 17
+- Maven for dependency management
+- LWJGL 3 for OpenGL 3D rendering
+- Dear ImGui for user interface
+- JOML for 3D mathematics
+- Jackson and Gson for JSON processing
+- Flask Python server for ML predictions
+- TensorFlow/Keras for ensemble ML models
+
+---
+
+## Data Sources - 100 Percent Real
+
+| Data Type | Source | Years |
+|-----------|--------|-------|
+| Temperature | NASA GISTEMP | 1880-2024 |
+| CO2 Concentration | NOAA Mauna Loa | 1958-2024 |
+| Arctic Ice | NSIDC | 1979-2025 |
+| Sea Level | NASA/JPL | 1993-2025 |
+| Forest Cover | FAO | 1990-2025 |
+| Extreme Weather | EM-DAT | 1900-2025 |
+| Country Emissions | Climate Action Tracker | 1990-2035 |
+| Sector Benchmarks | Climate Action Tracker | 2020-2035 |
+| Future Projections | IPCC AR6 CMIP6 models | 2025-2100 |
+
+---
 
 ## Getting Started
 
-To get a local copy up and running, follow these simple steps.
-Prerequisites
+### Prerequisites
 
-- Java Development Kit (JDK) 17 or newer.
-- Apache Maven.
-  Installation & Running
-- Clone the repository:
-  (https://github.com/OtajonG/ClimateSim.git)
-  cd climasim-project
+- Java Development Kit (JDK) 17 or newer
+- Apache Maven 3.6 or newer
+- Python 3.8 or newer (for ML server)
+- OpenGL 3.3 compatible graphics card
 
-- Compile the project:
-  This command will download all necessary libraries and compile the source code.
-  mvn clean compile
+### Installation and Running
 
-- Run the application:
-  This command uses the exec-maven-plugin to start the application.
-  mvn exec:java
+Clone the repository:
+
+The standalone JAR will be in `target/climasim-project-1.0.0-shaded.jar`
+
+---
+
+## Controls
+
+- Left Click and Drag: Rotate Earth
+- Right Click and Drag: Pan camera
+- Mouse Wheel: Zoom in and out
+- W and S: Zoom
+- Q and E: Roll camera
+- R: Reset camera view
+- Arrow Keys: Rotate view
+- N: View North Pole
+- M: View South Pole
+- L: Toggle Data Layers Panel
+- F: Toggle camera mode (Orbit and Fly)
+
+---
 
 ## Project Structure
 
-The codebase is organized into several distinct packages, following a clean architectural pattern:
+---
 
-- com.climasim.core: Handles the low-level application lifecycle, including the main window (Application.java), the render loop, and user input (MouseInput.java).
-- com.climasim.globe: Contains all classes related to the 3D Earth, including the model generation (Globe.java), texture and material handling (GlobeMaterial.java), and the GLSL shaders.
-- com.climasim.data: Manages all climate information. The DataManager.java is the central hub for loading and providing data, which is structured using the classes in the data.models sub-package.
-- com.climasim.state: Controls the application's flow. StateManager.java tracks the current view (e.g., WELCOME, MAIN_VIEW), while AppState.java defines all possible states.
-- com.climasim.ui: Contains the UIManager and all the individual UI panels (e.g., WelcomePanel.java, YearInputPanel.java), which are responsible for drawing the user interface with Dear ImGui.
+## Application Flow
 
-## Usage
+1. Welcome Screen: Introduction to ClimaSim
+2. Main View: 3D globe with year slider
+3. Climate Issues: Select from Global Warming, Deforestation, Sea Level Rise, Ocean Acidification, Extreme Weather, Arctic Ice
+4. ThreeViewPanel: Shows location data with Global, Continental, Local modes
+5. Timeline Simulation: Year control with play and pause
+6. ML Predictions: Future projections with confidence intervals
+7. Solutions Panel: Real climate solutions from Project Drawdown
+8. Polar Ice: North and South pole visualization
+9. Space View: Solar system with planets and black hole journey
 
-- Rotate the Globe: Right-click and drag the mouse.
-- Zoom: Use the mouse scroll wheel.
-- Navigate the UI: Use the buttons on the UI panels to move between different views, from the main timeline to the deep-dive analysis of specific issues and their potential solutions.
+---
+
+## ML Prediction System
+
+The application uses a 5-model ensemble for future climate predictions:
+
+- Transformer with attention mechanism
+- LSTM for sequential memory
+- GRU for efficient recurrent processing
+- XGBoost for gradient boosting
+- Physics-Informed Neural Network with thermodynamic constraints
+
+Predictions include 95 percent confidence intervals and tipping point detection for ice-free summer events.
+
+---
+
+## Usage Guide
+
+### Navigation
+- Use left click and drag to rotate the globe
+- Use scroll wheel to zoom in and out
+- Press N to view the North Pole ice cap
+- Press M to view the South Pole ice cap
+
+### Timeline
+- Use the year slider to change time from 1980 to 2100
+- Years 1980-2024 show real historical data
+- Years 2025-2100 show ML predictions
+- Click Play to animate through years
+
+### Climate Issues
+- Click Global Warming to see temperature heat map particles
+- Colors indicate warming severity: red for high, blue for cooling
+- Particle size indicates anomaly magnitude
+
+### Three View Panel
+- Global mode: shows all data locations worldwide
+- Continental mode: filter by continent
+- Local mode: click a location to fly there and see detailed data
+
+### Solutions
+- Browse climate solutions categorized by type
+- Each solution shows GHG reduction potential and cost
+- Click Donate to support specific solutions
+
+---
+
+The standalone JAR will be in `target/climasim-project-1.0.0-shaded.jar`
+
+---
+
+## Controls
+
+- Left Click and Drag: Rotate Earth
+- Right Click and Drag: Pan camera
+- Mouse Wheel: Zoom in and out
+- W and S: Zoom
+- Q and E: Roll camera
+- R: Reset camera view
+- Arrow Keys: Rotate view
+- N: View North Pole
+- M: View South Pole
+- L: Toggle Data Layers Panel
+- F: Toggle camera mode (Orbit and Fly)
+
+---
+
+## Project Structure
+
 
 ## License
 
-Distributed under the MIT License. See LICENSE.txt for more information.
+Distributed under the MIT License.
+
+---
 
 ## Acknowledgments
 
-- Earth Textures courtesy of NASA's Visible Earth catalog.
-- The developers of LWJGL and Dear ImGui.
- 
+- NASA for GISTEMP temperature data
+- NOAA for Mauna Loa CO2 data
+- NSIDC for Arctic and Antarctic sea ice data
+- FAO for Global Forest Resources Assessment
+- EM-DAT for International Disaster Database
+- Climate Action Tracker for country emissions data
+- Project Drawdown for climate solutions data
+- IPCC for AR6 CMIP6 model projections
 
+---
 
-
-
- DataManager changed only and all needed datas collected. Only left to do is changing files of Globe.java HeatMap.java
- ClimaSimApp.java
- pom.xml
+ClimaSim - Making climate data accessible, interactive, and actionable through 3D visualization.

@@ -2,146 +2,251 @@ package com.climasim.narration;
 
 import java.io.File;
 import java.util.concurrent.atomic.AtomicBoolean;
+
 import javax.sound.sampled.Clip;
 
 public class CoquiTTSNarrator {
 
-    private AtomicBoolean isPlaying = new AtomicBoolean(false);
-    private final String narrationBaseDir;
-    private Clip currentClip = null;
+    private final AtomicBoolean isPlaying    = new AtomicBoolean(false);
+    private final String        narrationBaseDir;
+    private final String        dynamicCacheDir;
+    private Clip                currentClip  = null;
 
     public CoquiTTSNarrator() {
-        // Use relative path — works regardless of machine
         this.narrationBaseDir = "src/main/resources/narration";
+        this.dynamicCacheDir  = NarrationConfig.OUTPUT_DIR;
+        new File(dynamicCacheDir).mkdirs();
         checkNarrationFiles();
     }
 
-    // ── File lookup ───────────────────────────────────────────────────────────
+    // =========================================================================
+    // PUBLIC API
+    // =========================================================================
 
-    /** Get decade filename for a year */
-    public String getDecadeFile(int year) {
-        if (year == 1979)              return "1979.wav";
-        if (year <= 1989)              return "1980-1989.wav";
-        if (year <= 1999)              return "1990-1999.wav";
-        if (year <= 2009)              return "2000-2009.wav";
-        if (year <= 2019)              return "2010-2019.wav";
-        if (year <= 2025)              return "2020-2025.wav";
-        return null; // No pre-recorded for future years
-    }
-
-    /** Try to play a pre-recorded WAV. Returns true if played, false if not found */
-    public boolean tryPlayPrerecorded(String subDir, String filename) {
-        if (filename == null) return false;
-        String path = narrationBaseDir + "/" + subDir + "/" + filename;
-        File f = new File(path);
-        if (!f.exists()) return false;
-        playAudio(path);
-        return true;
-    }
-
-    /** Narrate polar ice — pre-recorded only */
+    /** Narrate polar ice — pre-recorded WAV only */
     public void narrate(boolean isNorth, int year) {
         String subDir   = isNorth ? "north" : "south";
         String filename = getDecadeFile(year);
         if (!tryPlayPrerecorded(subDir, filename)) {
-            System.err.println("❌ No narration file for " + subDir + "/" + year);
+            System.err.println("No narration file for " + subDir + "/" + year);
         }
     }
 
-    /** Narrate climate timeline — pre-recorded first, TTS fallback */
-    public void narrateTimeline(int year, String fallbackText) {
-        // 1. Try dedicated timeline folder first
+    /**
+     * Narrate a climate issue for a specific year.
+     * Strategy:
+     *   1. Pre-recorded WAV for this data type + decade  (instant)
+     *   2. Cached dynamic WAV if generated before        (instant)
+     *   3. TTS generation via Python script              (slow, background)
+     */
+    public void narrateClimateIssue(String dataType, int year, String text) {
         String filename = getDecadeFile(year);
-        if (tryPlayPrerecorded("timeline", filename)) return;
-
-        // 2. No timeline WAVs yet — go straight to TTS with the real text
-        
-        narrateViaTTS(fallbackText);
+        // 1. Try data-type specific folder (temperature/, forest/, sealevel/, etc.)
+        String subDir = getSubDirForDataType(dataType);
+        if (filename != null && tryPlayPrerecorded(subDir, filename)) return;
+        // 2. Weather folder exists and has content — use for extreme_weather type
+        if (dataType.contains("weather") || dataType.contains("disaster")) {
+            if (filename != null && tryPlayPrerecorded("weather", filename)) return;
+        }
+        // 3. TTS with correct venv Python
+        String cacheKey = sanitize(dataType + "_" + year);
+        String cachePath = dynamicCacheDir + "/" + cacheKey + ".wav";
+        narrateViaTTS(text, cachePath);
     }
 
-    /** Narrate a specific location — pre-recorded first, TTS fallback */
+    /**
+     * Narrate a specific particle location when user clicks it.
+     * Pre-recorded → cached → TTS fallback.
+     */
     public void narrateLocation(String dataType, String locationName,
                                 int year, String fallbackText) {
-        String subDir = getSubDirForDataType(dataType);
+        if (isPlaying.get()) return;
 
-        // 1. Try exact location file
-        String safe = locationName.replaceAll("[^a-zA-Z0-9]", "_").toLowerCase();
+        String subDir = getSubDirForDataType(dataType);
+        String safe   = sanitize(locationName);
+
+        // 1. Exact location pre-recorded file
         if (tryPlayPrerecorded(subDir, safe + ".wav")) return;
 
-        // 2. Try decade file for this specific data type
-        String decadeFile = getDecadeFile(year);
-        if (decadeFile != null && tryPlayPrerecorded(subDir, decadeFile)) return;
+        // 2. Decade file for this data type
+        String decade = getDecadeFile(year);
+        if (decade != null && tryPlayPrerecorded(subDir, decade)) return;
 
-        // 3. TTS fallback with real description text
-        // ✅ NEVER use north/south/polar as fallback — completely wrong content
+        // 3. Cached dynamic file
+        String cacheKey  = sanitize(dataType + "_" + locationName + "_" + year);
+        String cachePath = dynamicCacheDir + "/" + cacheKey + ".wav";
+        if (tryPlayFile(cachePath)) return;
+
+        // 4. TTS fallback
+        narrateViaTTS(fallbackText, cachePath);
+    }
+
+    /** Called from NarrationController for timeline year narration */
+    public void narrateTimeline(int year, String fallbackText) {
+        String filename = getDecadeFile(year);
+        // 1. Try dedicated timeline folder
+        if (tryPlayPrerecorded("timeline", filename)) return;
+        // 2. Use weather narration as general climate fallback — real content exists
+        if (filename != null && tryPlayPrerecorded("weather", filename)) {
+            System.out.println("Using weather narration as timeline fallback");
+            return;
+        }
+        // 3. TTS with correct Python path
         narrateViaTTS(fallbackText);
     }
 
-    private String getSubDirForDataType(String dataType) {
-        if (dataType == null) return "timeline";
-        switch (dataType.toLowerCase()
-                .replace(" ", "_")
-                .replace("anomaly", "")
-                .trim()) {
-            case "temperature":
-            case "temperature_":         return "temperature";
-            case "deforestation":        return "forest";
-            case "sea_level_rise":
-            case "sea_level":            return "sealevel";
-            case "extreme_weather":
-            case "extreme_weather_zone": return "weather";
-            case "co2_level":
-            case "co_level":
-            case "co2":                  return "co2";
-            case "kessler":
-            case "satellites":           return "satellites";
-            default:                     return "timeline";
-        }
+    /** Legacy compatibility */
+    public void narrateText(String text) {
+        if (isPlaying.get()) return;
+        String cacheKey  = sanitize(text.substring(0, Math.min(40, text.length())));
+        String cachePath = dynamicCacheDir + "/text_" + cacheKey + ".wav";
+        narrateViaTTS(text, cachePath);
     }
-
-    /** Dynamic TTS via Python server (fallback when no WAV exists) */
+    /**
+     * Convenience method - narrate text with auto-generated cache path
+     */
     public void narrateViaTTS(String text) {
         if (text == null || text.isEmpty()) return;
-        if (isPlaying.get()) return; // Don't interrupt playing audio
+        String cacheKey = sanitize(text.substring(0, Math.min(40, text.length())));
+        String cachePath = dynamicCacheDir + "/text_" + cacheKey + ".wav";
+        narrateViaTTS(text, cachePath);
+    }
+    // =========================================================================
+    // TTS GENERATION — ✅ FIXED argument format to match tts_narrator.py
+    // =========================================================================
 
-        System.out.println("🎙️ TTS fallback: " + text.substring(0, Math.min(60, text.length())) + "...");
+    /**
+     * Generate audio via Python TTS script.
+     * tts_narrator.py signature: <text> <speaker_wav> <output_wav>  (positional)
+     */
+    public void narrateViaTTS(String text, String outputPath) {
+        if (text == null || text.isEmpty()) return;
+        if (isPlaying.get()) return;
 
-        // Run TTS in background thread so it doesn't block
+        System.out.println("TTS generating: "
+            + text.substring(0, Math.min(60, text.length())) + "...");
+
         new Thread(() -> {
             try {
                 String scriptPath = NarrationConfig.TTS_SCRIPT_PATH;
-                File script = new File(scriptPath);
+                File   script     = new File(scriptPath);
+
                 if (!script.exists()) {
-                    System.out.println("📝 [No TTS script] Would say: " + text);
+                    System.out.println("[No TTS script at " + scriptPath + "] Would say: " + text);
                     return;
                 }
 
-                // Call Python TTS script
+                File voiceFile = new File(NarrationConfig.VOICE_SAMPLE_PATH);
+                if (!voiceFile.exists()) {
+                    System.err.println("Voice sample not found: "
+                        + NarrationConfig.VOICE_SAMPLE_PATH);
+                    return;
+                }
+
+                // Ensure output directory exists
+                new File(outputPath).getParentFile().mkdirs();
+
+                // ✅ FIXED: positional args — text, speaker_wav, output_wav
                 ProcessBuilder pb = new ProcessBuilder(
                     NarrationConfig.PYTHON_COMMAND,
                     scriptPath,
-                    "--text", text,
-                    "--voice", NarrationConfig.VOICE_SAMPLE_PATH
+                    text,
+                    NarrationConfig.VOICE_SAMPLE_PATH,
+                    outputPath
                 );
                 pb.redirectErrorStream(true);
-                Process proc = pb.start();
 
-                // Wait max 30 seconds
-                boolean finished = proc.waitFor(30, java.util.concurrent.TimeUnit.SECONDS);
-                if (!finished) proc.destroyForcibly();
+                // Log TTS output for debugging
+                pb.redirectOutput(new File("narration_cache/tts_log.txt"));
+
+                Process proc = pb.start();
+                boolean finished = proc.waitFor(60, java.util.concurrent.TimeUnit.SECONDS);
+
+                if (!finished) {
+                    proc.destroyForcibly();
+                    System.err.println("TTS timed out after 60s");
+                    return;
+                }
+
+                // Play the generated file if successful
+                if (new File(outputPath).exists()
+                        && new File(outputPath).length() > 1000) {
+                    System.out.println("TTS generated, playing: " + outputPath);
+                    playAudio(outputPath);
+                } else {
+                    System.err.println("TTS output missing or empty — check narration_cache/tts_log.txt");
+                }
 
             } catch (Exception e) {
-                System.err.println("⚠️ TTS error: " + e.getMessage());
+                System.err.println("TTS error: " + e.getMessage());
             }
         }, "TTS-Thread").start();
     }
 
-    /** Legacy method — keep for compatibility */
-    public void narrateText(String text) {
-        narrateViaTTS(text);
+    // =========================================================================
+    // FILE LOOKUP HELPERS
+    // =========================================================================
+
+    public String getDecadeFile(int year) {
+        if (year == 1979)  return "1979.wav";
+        if (year <= 1989)  return "1980-1989.wav";
+        if (year <= 1999)  return "1990-1999.wav";
+        if (year <= 2009)  return "2000-2009.wav";
+        if (year <= 2019)  return "2010-2019.wav";
+        if (year <= 2025)  return "2020-2025.wav";
+        return null; // No pre-recorded for future years
     }
 
-    // ── Audio playback ────────────────────────────────────────────────────────
+    public boolean tryPlayPrerecorded(String subDir, String filename) {
+        if (filename == null) return false;
+        String path = narrationBaseDir + "/" + subDir + "/" + filename;
+        return tryPlayFile(path);
+    }
+
+    private boolean tryPlayFile(String path) {
+        File f = new File(path);
+        if (!f.exists() || f.length() < 1000) return false;
+        playAudio(path);
+        return true;
+    }
+
+    private String getSubDirForDataType(String dataType) {
+        if (dataType == null) return "timeline";
+        String key = dataType.toLowerCase()
+            .replace(" ", "_")
+            .replace("anomaly", "")
+            .trim();
+        switch (key) {
+            case "temperature":
+            case "temperature_":          return "temperature";
+            case "deforestation":
+            case "forest":                return "forest";
+            case "sea_level_rise":
+            case "sea_level":             return "sealevel";
+            case "extreme_weather":
+            case "extreme_weather_zone":
+            case "disasters":             return "weather";
+            case "co2_emissions":
+            case "co2_level":
+            case "co2":                   return "co2";
+            case "ocean_acidification":
+            case "ocean_ph":              return "ocean";
+            case "arctic_ice":
+            case "kessler":
+            case "satellites":            return "satellites";
+            default:                      return "timeline";
+        }
+    }
+
+    private String sanitize(String input) {
+        return input.replaceAll("[^a-zA-Z0-9_]", "_")
+                    .toLowerCase()
+                    .substring(0, Math.min(40, input.length()));
+    }
+
+    // =========================================================================
+    // AUDIO PLAYBACK
+    // =========================================================================
 
     private void playAudio(String path) {
         if (isPlaying.get()) stop();
@@ -154,14 +259,17 @@ public class CoquiTTSNarrator {
             currentClip.addLineListener(event -> {
                 if (event.getType() == javax.sound.sampled.LineEvent.Type.STOP) {
                     isPlaying.set(false);
-                    if (currentClip != null) { currentClip.close(); currentClip = null; }
+                    if (currentClip != null) {
+                        currentClip.close();
+                        currentClip = null;
+                    }
                 }
             });
             currentClip.open(audioStream);
             currentClip.start();
-            System.out.println("🔊 Playing: " + path);
+            System.out.println("Playing: " + path);
         } catch (Exception e) {
-            System.err.println("❌ Playback error: " + e.getMessage());
+            System.err.println("Playback error: " + e.getMessage());
             isPlaying.set(false);
             currentClip = null;
         }
@@ -175,7 +283,7 @@ public class CoquiTTSNarrator {
         }
     }
 
-    public boolean isPlaying() { return isPlaying.get(); }
+    public boolean isPlaying()  { return isPlaying.get(); }
     public boolean isSpeaking() { return isPlaying(); }
 
     public void shutdown() {
@@ -183,15 +291,15 @@ public class CoquiTTSNarrator {
         if (currentClip != null && currentClip.isOpen()) currentClip.close();
         currentClip = null;
         isPlaying.set(false);
-        System.out.println("✅ CoquiTTS narrator shutdown complete");
+        System.out.println("CoquiTTS narrator shutdown complete");
     }
 
     private void checkNarrationFiles() {
         File base = new File(narrationBaseDir);
         if (!base.exists()) {
-            System.err.println("⚠️ Narration directory not found: " + narrationBaseDir);
+            System.err.println("Narration directory not found: " + narrationBaseDir);
             return;
         }
-        System.out.println("✅ Narration system ready");
+        System.out.println("Narration system ready — base: " + narrationBaseDir);
     }
 }

@@ -220,7 +220,8 @@ public class ClimateParticleVisualizer {
 
     private int     currentYear     = 2024;
     private org.joml.Matrix4f globeModelMatrix = new org.joml.Matrix4f();
-
+    private final List<DataParticle> emissionsParticles = new ArrayList<>();
+    private boolean showEmissions = false;
     // =========================================================================
     // CONSTRUCTOR
     // =========================================================================
@@ -651,7 +652,7 @@ public class ClimateParticleVisualizer {
         if (showDisasters)   all.addAll(disasterParticles);
         if (showCO2)         all.addAll(co2Particles);
         if (showOceanPH)     all.addAll(oceanPHParticles);
-
+        if (showEmissions) all.addAll(emissionsParticles);
         // Apply view mode filter
         if (viewMode == ViewMode.CONTINENTAL && activeContinent != Continent.ALL) {
             all.removeIf(p -> p.continent != activeContinent);
@@ -940,8 +941,52 @@ public class ClimateParticleVisualizer {
 
     public boolean isAnyLayerActive() {
         return showTemperature || showForest || showSeaLevel
-            || showDisasters || showCO2 || showOceanPH;
+            || showDisasters || showCO2 || showOceanPH || showEmissions;
+        
     }
+    public void generateEmissionsParticles(int year) {
+        emissionsParticles.clear();
+        Map<String, com.climasim.data.models.CountryEmissions> countries =
+            com.climasim.data.DataManager.getInstance().getCountryEmissions();
+
+        for (com.climasim.data.models.CountryEmissions ce : countries.values()) {
+            if (ce.getLatitude() == 0 && ce.getLongitude() == 0) continue;
+            double emission = ce.getEmissionForYear(year);
+            if (Double.isNaN(emission) || emission <= 0) continue;
+
+            float lat   = (float) ce.getLatitude();
+            float lon   = (float) ce.getLongitude();
+            org.joml.Vector3f color = ce.getRatingColor();
+            float size = ce.getParticleSize(year);
+
+            DataParticle p = new DataParticle(latLonToCartesian(lat, lon, 1.202f), color, size);
+            p.lat      = lat;
+            p.lon      = lon;
+            p.location = ce.getCountryName();
+            p.dataType = "Country Emissions";
+            p.severity = Math.min(1.0f, (float)(emission / 10000.0));
+            p.continent = latLonToContinent(lat, lon);
+
+            // Target gap
+            double target15C = ce.get15CTargetForYear(year);
+            String gap = Double.isNaN(target15C)
+                ? "No 1.5C target data"
+                : String.format("Gap to 1.5C target: %+.1f MtCO2e", emission - target15C);
+
+            p.value = String.format("%.1f MtCO2e", emission);
+            p.description = String.format(
+                "%s (%d)\nRating: %s\nEmissions: %.1f MtCO2e/year\n%s\n\nSource: Climate Action Tracker",
+                ce.getCountryName(), year, ce.getRating(), emission, gap);
+
+            emissionsParticles.add(p);
+        }
+    }
+
+    public void setShowEmissions(boolean v) {
+        showEmissions = v;
+        if (!v) emissionsParticles.clear();
+    }
+    public boolean isShowingEmissions() { return showEmissions; }
 
     public void setViewMode(ViewMode mode)         { this.viewMode = mode; }
     public ViewMode getViewMode()                  { return viewMode; }

@@ -20,15 +20,14 @@ import java.util.stream.Collectors;
 
 import com.climasim.data.models.ClimateDataService;
 import com.climasim.data.models.ClimateIssue;
+import com.climasim.data.models.CountryEmissions;
 import com.climasim.data.models.GlobalHeatmapData;
 import com.climasim.data.models.IssueType;
 import com.climasim.data.models.IssueUrgency;
+import com.climasim.data.models.SectorData;
 import com.climasim.data.models.Solution;
 import com.climasim.data.models.SolutionType;
 import com.climasim.data.models.YearlyClimateData;
-import com.climasim.core.ClimateModel;
-import com.climasim.core.ClimatePrediction;
-
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -108,6 +107,53 @@ public class DataManager {
         REGION_METADATA.put("antarctic_temp_southpole.json", 
             new RegionInfo("Antarctic South Pole", -80.0, 0.0));
     }
+    // CAT data
+    private final Map<String, CountryEmissions> countryEmissionsCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.List<SectorData>    sectorHistoricalData  = new java.util.ArrayList<>();
+    private final java.util.List<SectorData>    sectorBenchmarkData   = new java.util.ArrayList<>();
+
+    // Country coordinates — ISO3 code → [lat, lon]
+    private static final Map<String, double[]> COUNTRY_COORDS = new java.util.HashMap<>();
+    static {
+        COUNTRY_COORDS.put("ARE", new double[]{ 24.0,  54.0});
+        COUNTRY_COORDS.put("AUS", new double[]{-25.0, 135.0});
+        COUNTRY_COORDS.put("BRA", new double[]{-10.0, -55.0});
+        COUNTRY_COORDS.put("CHN", new double[]{ 35.0, 105.0});
+        COUNTRY_COORDS.put("DEU", new double[]{ 51.0,  10.0});
+        COUNTRY_COORDS.put("FRA", new double[]{ 46.0,   2.0});
+        COUNTRY_COORDS.put("GBR", new double[]{ 54.0,  -2.0});
+        COUNTRY_COORDS.put("IND", new double[]{ 20.0,  77.0});
+        COUNTRY_COORDS.put("JPN", new double[]{ 36.0, 138.0});
+        COUNTRY_COORDS.put("USA", new double[]{ 37.0, -95.0});
+        COUNTRY_COORDS.put("ZAF", new double[]{-29.0,  24.0});
+        COUNTRY_COORDS.put("CAN", new double[]{ 56.0, -96.0});
+        COUNTRY_COORDS.put("KOR", new double[]{ 36.0, 128.0});
+        COUNTRY_COORDS.put("MEX", new double[]{ 23.0, -102.0});
+        COUNTRY_COORDS.put("RUS", new double[]{ 60.0,  90.0});
+        COUNTRY_COORDS.put("SAU", new double[]{ 24.0,  45.0});
+        COUNTRY_COORDS.put("IDN", new double[]{ -5.0, 120.0});
+        COUNTRY_COORDS.put("TUR", new double[]{ 39.0,  35.0});
+        COUNTRY_COORDS.put("ARG", new double[]{-34.0, -64.0});
+        COUNTRY_COORDS.put("NOR", new double[]{ 65.0,  13.0});
+        COUNTRY_COORDS.put("NZL", new double[]{-41.0, 174.0});
+        COUNTRY_COORDS.put("ETH", new double[]{ 9.0,   40.0});
+        COUNTRY_COORDS.put("NGA", new double[]{ 10.0,   8.0});
+        COUNTRY_COORDS.put("EGY", new double[]{ 26.0,  30.0});
+        COUNTRY_COORDS.put("PAK", new double[]{ 30.0,  70.0});
+        COUNTRY_COORDS.put("BGD", new double[]{ 24.0,  90.0});
+        COUNTRY_COORDS.put("VNM", new double[]{ 16.0, 108.0});
+        COUNTRY_COORDS.put("THA", new double[]{ 15.0, 101.0});
+        COUNTRY_COORDS.put("MYS", new double[]{ 4.0,  109.0});
+        COUNTRY_COORDS.put("PHL", new double[]{ 13.0, 122.0});
+        COUNTRY_COORDS.put("EU",  new double[]{ 50.0,  15.0});
+        COUNTRY_COORDS.put("GBR", new double[]{ 54.0,  -2.0});
+        COUNTRY_COORDS.put("UKR", new double[]{ 49.0,  32.0});
+        COUNTRY_COORDS.put("POL", new double[]{ 52.0,  20.0});
+        COUNTRY_COORDS.put("CHL", new double[]{-35.0, -71.0});
+        COUNTRY_COORDS.put("COL", new double[]{  4.0, -74.0});
+        COUNTRY_COORDS.put("KAZ", new double[]{ 48.0,  68.0});
+        COUNTRY_COORDS.put("IRN", new double[]{ 32.0,  53.0});
+    }
 
     // FIX: Constructor is now private for Singleton pattern
     private DataManager() {
@@ -154,6 +200,7 @@ public class DataManager {
                 loadClimateIssues();
                 loadClimateSolutions();
                 buildDataIndices();
+                loadCATData();
                 
                 isDataLoaded = true;
                 isLoading = false;
@@ -593,6 +640,206 @@ public class DataManager {
             System.err.println("Error loading arctic ice: " + e.getMessage());
         }
         return null;
+    }
+    // ── CAT DATA LOADING ──────────────────────────────────────────────────────────
+
+    public void loadCATData() {
+        loadCountryEmissions();
+        loadSectorFullData();
+        loadSectorBenchmarks();
+    }
+
+    private void loadCountryEmissions() {
+        String path = "/data/solutions/CountryAssessmentData.csv";
+        try (InputStream is = getClass().getResourceAsStream(path)) {
+            if (is == null) {
+                System.out.println("⚠ CountryAssessmentData.csv not found");
+                return;
+            }
+            BufferedReader reader = new BufferedReader(new InputStreamReader(is));
+            String line;
+            boolean headerFound = false;
+            int[] yearColumns = null; // indices of year columns
+
+            while ((line = reader.readLine()) != null) {
+                // Find the header row — it contains "Version,Country,Scenario"
+                if (!headerFound) {
+                    if (line.contains("Version") && line.contains("Country") && line.contains("Scenario")) {
+                        // Parse year columns from header
+                        String[] cols = line.split(",");
+                        java.util.List<Integer> yearCols = new java.util.ArrayList<>();
+                        for (int i = 0; i < cols.length; i++) {
+                            try {
+                                int yr = Integer.parseInt(cols[i].trim());
+                                if (yr >= 1990 && yr <= 2035) yearCols.add(i);
+                            } catch (NumberFormatException ignored) {}
+                        }
+                        yearColumns = yearCols.stream().mapToInt(Integer::intValue).toArray();
+                        headerFound = true;
+                    }
+                    continue;
+                }
+
+                if (yearColumns == null) continue;
+                String[] parts = line.split(",", -1);
+                if (parts.length < 7) continue;
+
+                // Column layout (after leading comma): Version, Country, Scenario, Sector, Indicator, Unit, years...
+                // The leading comma shifts indices by 1
+                String version  = parts[1].trim();
+                String country  = parts[2].trim().replace("\"", "");
+                String scenario = parts[3].trim().replace("\"", "");
+                String sector   = parts[4].trim().replace("\"", "");
+                String unit     = parts[6].trim();
+
+                if (country.isEmpty()) continue;
+
+                // Only process Economy-wide excluding LULUCF for main emissions
+                if (!sector.contains("Economy-wide")) continue;
+
+                CountryEmissions ce = countryEmissionsCache.computeIfAbsent(
+                    country, k -> new CountryEmissions(k, k));
+
+                // Set coordinates
+                double[] coords = COUNTRY_COORDS.get(country);
+                if (coords != null) ce.setCoordinates(coords[0], coords[1]);
+
+                // Set rating from scenario
+                if (scenario.equals("1.5C compatible"))
+                    ce.setRating("1.5C compatible");
+                else if (scenario.equals("Almost sufficient") && ce.getRating().equals("Unknown"))
+                    ce.setRating("Almost sufficient");
+
+                // Parse year values
+                for (int yearColIdx : yearColumns) {
+                    if (yearColIdx >= parts.length) continue;
+                    String val = parts[yearColIdx].trim();
+                    if (val.isEmpty()) continue;
+                    try {
+                        double emission = Double.parseDouble(val);
+                        // Get the year from the header column index
+                        // We need to map yearColIdx to actual year
+                        // Header has years starting at column 7 (index 7)
+                        int year = 1990 + (yearColIdx - 7);
+                        if (year >= 1990 && year <= 2035)
+                            ce.addEmission(scenario, year, emission);
+                    } catch (NumberFormatException ignored) {}
+                }
+            }
+
+            // Apply ratings from country ratings CSV
+            applyCountryRatings();
+
+            System.out.println("✅ Loaded CAT emissions for " + countryEmissionsCache.size() + " countries");
+        } catch (Exception e) {
+            System.out.println("⚠ Error loading country emissions: " + e.getMessage());
+        }
+    }
+
+    private void applyCountryRatings() {
+        String path = "/data/solutions/country ratings data.csv";
+        try (InputStream is = getClass().getResourceAsStream(path)) {
+            if (is == null) return;
+            BufferedReader reader = new BufferedReader(new InputStreamReader(is));
+            String line = reader.readLine(); // skip header
+            while ((line = reader.readLine()) != null) {
+                String[] parts = line.split(",");
+                if (parts.length < 2) continue;
+                String country = parts[0].trim();
+                String rating  = parts[1].trim();
+                // Find by country name match
+                for (CountryEmissions ce : countryEmissionsCache.values()) {
+                    if (ce.getCountryName().equalsIgnoreCase(country)) {
+                        ce.setRating(rating);
+                        break;
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void loadSectorFullData() {
+        String path = "/data/solutions/SectorAssessmentData_FullData.csv";
+        try (InputStream is = getClass().getResourceAsStream(path)) {
+            if (is == null) return;
+            BufferedReader reader = new BufferedReader(new InputStreamReader(is));
+            String line = reader.readLine(); // skip header: sector,indicator,country,year,variable,value,unit
+            while ((line = reader.readLine()) != null) {
+                String[] p = line.split(",", 7);
+                if (p.length < 7) continue;
+                try {
+                    sectorHistoricalData.add(new SectorData(
+                        p[0].trim(), p[1].trim().replace("\"",""),
+                        p[2].trim(), Integer.parseInt(p[3].trim()),
+                        p[4].trim(), Double.parseDouble(p[5].trim()), p[6].trim()));
+                } catch (NumberFormatException ignored) {}
+            }
+            System.out.println("✅ Loaded " + sectorHistoricalData.size() + " sector historical records");
+        } catch (Exception e) {
+            System.out.println("⚠ Error loading sector data: " + e.getMessage());
+        }
+    }
+
+    private void loadSectorBenchmarks() {
+        String path = "/data/solutions/SectorAssessmentData_benchmarks.csv";
+        try (InputStream is = getClass().getResourceAsStream(path)) {
+            if (is == null) return;
+            BufferedReader reader = new BufferedReader(new InputStreamReader(is));
+            String line;
+            boolean dataStarted = false;
+            while ((line = reader.readLine()) != null) {
+                if (!dataStarted) {
+                    if (line.startsWith("sector,")) { dataStarted = true; continue; }
+                    continue;
+                }
+                String[] p = line.split(",", 7);
+                if (p.length < 7) continue;
+                try {
+                    sectorBenchmarkData.add(new SectorData(
+                        p[0].trim(), p[1].trim().replace("\"",""),
+                        p[2].trim(), Integer.parseInt(p[3].trim()),
+                        p[4].trim(), Double.parseDouble(p[5].trim()), p[6].trim()));
+                } catch (NumberFormatException ignored) {}
+            }
+            System.out.println("✅ Loaded " + sectorBenchmarkData.size() + " sector benchmark records");
+        } catch (Exception e) {
+            System.out.println("⚠ Error loading benchmarks: " + e.getMessage());
+        }
+    }
+
+    // ── PUBLIC ACCESSORS ──────────────────────────────────────────────────────────
+
+    public Map<String, CountryEmissions> getCountryEmissions() {
+        return countryEmissionsCache;
+    }
+
+    public java.util.List<SectorData> getSectorHistoricalData() {
+        return sectorHistoricalData;
+    }
+
+    public java.util.List<SectorData> getSectorBenchmarks() {
+        return sectorBenchmarkData;
+    }
+
+    /** Get latest historical value for a sector indicator and country */
+    public Double getLatestSectorValue(String sector, String indicator, String country) {
+        return sectorHistoricalData.stream()
+            .filter(d -> d.sector.equals(sector)
+                && d.indicator.contains(indicator)
+                && d.country.equals(country)
+                && d.variable.equals("historic"))
+            .max(java.util.Comparator.comparingInt(d -> d.year))
+            .map(d -> d.value)
+            .orElse(null);
+    }
+
+    /** Get 1.5C benchmark for a sector indicator */
+    public Double getSectorBenchmark(String sector, String indicator) {
+        return sectorBenchmarkData.stream()
+            .filter(d -> d.sector.equals(sector) && d.indicator.contains(indicator))
+            .max(java.util.Comparator.comparingInt(d -> d.year))
+            .map(d -> d.value)
+            .orElse(null);
     }
 
     private Map<String, Float> loadRegionalTemperatures(int year) {

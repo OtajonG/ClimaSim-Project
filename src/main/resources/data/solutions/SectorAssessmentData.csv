@@ -1,0 +1,86 @@
+﻿,Description of Indicators & Data Sources - Historical Data,,,,,,
+,,,,,,,
+,,Sector,Name of Indicator,Indicator Description,Unit,Source Description,References
+,,Buildings,Buildings emissions intensity (commercial),CO2 emissions per commercial building area,kg CO2 / m2,"Scope 1 and 2 emissions were included by using the category 'Emissions with electricity and heat allocated to consuming sectors' for both the residential and commercial sector from IEA statistics (IEA, 2019). This was subsequently divided by floor area data from CTI (2019), Enerdata (for europan countries), the IEA  (Enerdata, 2014; IEA, 2013), and several national studies. ","IEA. (2019). Based on IEA data from CO2 emissions from fuel combustion 2017 Â© OECD/IEA[2019], www.iea.org/statistics, Licence: www.iea.org/t&c; as modified by the Climate Action Tracker. 
+
+Enerdata. (2014). ODYSSEE Database. Retrieved from http://www.indicators.odyssee-mure.eu/energy-efficiency-database.html
+
+EU (2016) EU Buildings Stock Database. Retrieved from https://ec.europa.eu/energy/en/eu-buildings-database in August 2019
+
+IEA. (2013). Transition to Sustainable Buildings. Strategies and Opportunities to 2050. Retrieved from http://www.iea.org/publications/freepublications/publication/Building2013_free.pdf
+
+EIA (2015) Commercial Buildings Energy Consumption Survey (CBECS). Retrieved from https://www.eia.gov/consumption/commercial/
+
+Satish Kumar, Neha Yadav, Mohini Singh & Sandeep Kachhawa (2018): Estimating Indiaâ€™s commercial building stock to address the energy data challenge, Building Research & Information, DOI: 10.1080/09613218.2018.1515304	
+
+Statistics Bureau of Japan (2016) Japan Statistical Yearbook, 2016, https://www.stat.go.jp/english/data/nenkan/65nenkan/1431-21.html
+
+EU / ODYSSEE (2016) EU Buildings Stock Database, https://ec.europa.eu/energy/en/eu-buildings-database"
+,,Buildings,Buildings emissions intensity (residential),CO2 emissions per residential building area,kg CO2 / m2,"Scope 1 and 2 emissions were included by using the category 'Emissions with electricity and heat allocated to consuming sectors' for both the residential and commercial sector from the IEA statistics (IEA, 2019). This was subsequently divided by floor area data from CTI, Enerdata and IEA  (Enerdata, 2014; IEA; 2013).","IEA. (2019). Based on IEA data from CO2 emissions from fuel combustion 2017 Â© OECD/IEA[2019], www.iea.org/statistics, Licence: www.iea.org/t&c; as modified by the Climate Action Tracker. 
+
+Enerdata. (2014). ODYSSEE Database. Retrieved from http://www.indicators.odyssee-mure.eu/energy-efficiency-database.html
+
+EU (2016) EU Buildings Stock Database. Retrieved from https://ec.europa.eu/energy/en/eu-buildings-database in August 2019
+
+IEA. (2013). Transition to Sustainable Buildings. Strategies and Opportunities to 2050. Retrieved from http://www.iea.org/publications/freepublications/publication/Building2013_free.pdf"
+,,Buildings,Buildings energy intensity (commercial),Energy demand per commercial building area,kWh / m2,Historical data from the IEA for energy demand and from the CTI Scenario data or CAT indicators (see above) for floor area.,"IEA. (2019). Based on IEA data from Energy Statistics and Balances 2019 Â© OECD/IEA[2019], www.iea.org/statistics, Licence: www.iea.org/t&c;
+
+CTI (2018) Carbon Transparency Initiative. https://cti.climateworks.org/. "
+,,Buildings,Buildings energy intensity (residential),Energy demand per residential building area,kWh / m2,Historical data from the IEA for energy demand and from the CTI Scenario data or CAT indicators (see above) for floor area.,"IEA. (2019). Based on IEA data from Energy Statistics and Balances 2019 Â© OECD/IEA[2019], www.iea.org/statistics, Licence: www.iea.org/t&c;
+
+CTI (2018) Carbon Transparency Initiative. https://cti.climateworks.org/. "
+,,Electricity,Emissions intensity of electricity generation,CO2 emissions per unit electricity produced,g CO2 / kWh,Historical values are from Ember (2025),"Ember 2025 Ember Electricity Data Explorer Online: https://ember-climate.org/data/data-tools/ data-explorer/
+Accesssed: May 2025"
+,,Electricity,Share of coal in electricity generation,Share of coal power in total electricity generation,%,Historical values are from Ember (2025),"Ember 2025 Ember Electricity Data Explorer Online: https://ember-climate.org/data/data-tools/ data-explorer/
+Accesssed: May 2025"
+,,Electricity,Share of renewables in electricity generation,Renewables in electricity generation,%,Historical values are calculated based on Ember (2025),"Ember 2025 Ember Electricity Data Explorer Online: https://ember-climate.org/data/data-tools/ data-explorer/
+Accesssed: May 2025"
+,,Electricity,Share of wind and solar in electricity generation,Wind and solar in electricity generation,%,Historical values are calculated based on Ember (2025),"Ember 2025 Ember Electricity Data Explorer Online: https://ember-climate.org/data/data-tools/ data-explorer/
+Accesssed: May 2025"
+,,Electricity,Share of fossil gas in electricity generation,Fossil gas in electricity generation,%,Historical values are from Ember (2025),"Ember 2025 Ember Electricity Data Explorer Online: https://ember-climate.org/data/data-tools/ data-explorer/
+Accesssed: May 2025"
+,,Industry: Cement,Cement emissions intensity (per product),CO2 emissions per unit cement produced,kg CO2 / t product,"The main source of this analysis was the Global Cement Database (WBCSD, 2017). This database provides intensities for different types of cement and related products. We used data on ""Weighted average net CO2 emission per tonne cementitious"". These data do not include emissions from electricity consumption, but the same database provides data on electricity consumption per tonne cement. To calculate scope 2 emissions, the electricity consumption per tonne of cement is combined with national average CO2 emission factors of electricity generation from IEA (IEA, 2018).The WBCSD data do not cover all cement installations in a country and data on countries with a low coverage have larger uncertainties. For example in India, 45% of the production is covered, in the USA and Brazil more than 70% and in the EU and Canada more than 90%. We have excluded the data for China, because only a few percent of the cement production is covered in the database. Cement production data were taken from the USGS (USGS, 2012; USGS, 2016; USGS, 2017; USGS, 2019). Production data for Japan for the period 1990-1997 were taken from Statistics Japan (2009).","Cembureau Avtivity Report (2018; 2019). Available at: https://cembureau.eu/media/1818/actvity-report-2018.pdf
+
+UN Data, cement production (2017). Available at: http://data.un.org/Data.aspx?d=ICS&f=cmID%3A37440-0
+
+UN,  World Population Prospects: The 2019 Revision (2019). Available at: https://population.un.org/wpp/
+
+WBCSD Cement Sustainability Initiative. (2017). Global Cement Database - GNR Project; 
+
+IEA, CO2 Emissions from fuel combustion (2018). Available at: https://www.iea.org/statistics/co2emissions/ 
+
+USGS. (2012). 2012 Minerals Yearbook - Cement. Retrieved from http://minerals.usgs.gov/minerals/pubs/commodity/cement/
+
+USGS. (2016). Advance Data Release of the 2014 Annual tables.  Retrieved from http://minerals.er.usgs.gov/minerals/pubs/commodity/cement/myb1-2014-cemen-adv.xlsx
+
+USGS. (2017). Mineral Commodity Summaries. Retrieved retrieved from https://minerals.usgs.gov/minerals/pubs/commodity/cement/mcs-2017-cemen.pdf
+
+WBCSD Cement Sustainability Initiative. (2017). Global Cement Database - GNR Project 
+
+Statistics Japan (2009). 8-9-i Production of Major Products - Production and Sales Value of Cement and Ceramic Products (1985-2003). Retrieved from http://www.stat.go.jp/data/chouki/zuhyou/08-09-i.xls"
+,,Industry: Steel,Steel emissions intensity,CO2 emissions per unit steel produced,kg CO2 / t product,"Historical data on steel production were taken from the World Steel Association (2016 & 2018). For Aggreagted steel production from EU countries, data was collected from Eufer (2017; 2018; 2019). Both scope 1 and scope 2 (emissions related to electricity consumption) emissions are included. For Annex 1 countries, scope 1 emissions, both energy-related and process emissions, were derived from the UNFCCC (UNFCCC, 2015), where we used data on category 1AA2A and 2C1. In case UNFCCC data were not available, IEA data (IEA, 2016a) were used to calculate  energy-related emissions. Direct emissions related to energy consumption were taken from IEA CO2 emissions data (IEA, 2016b). For all countries scope 2 emissions was calculated by multiplying total electricity consumption in the iron and steel sector, from IEA energy balances (IEA, 2016a) with national average CO2 emission factors of electricity generation from IEA CO2 emissions data (IEA, 2016b).","Worldsteel. (2016). Crude steel production, 1980-1999. Available at: https://www.worldsteel.org/en/dam/jcr:3e275c73-6f11-4e7f-a5d8-23d9bc5c508f/Steel+Statistical+Yearbook+2017.pdf
+
+Worldsteel. (2018). Crude steel production, 2000-2018. Available at: https://www.worldsteel.org/internet-2017/steel-by-topic/statistics/steel-data-viewer/P1_crude_steel_total/CHN/IND
+
+Eufer, European Steel in Figures (2017; 2018; 2019). Available at: http://www.eurofer.org/News&Events/PublicationsLinksList/201705-SteelFigures.pdf
+
+UNFCCC, GHG emissions data (2019). Available at: https://di.unfccc.int/flex_annex1
+
+IEA. (2018a). Based on IEA data on World Energy Statistics and Balances 2016 Â© OECD/IEA[2016], www.iea.org/statistics, Licence: www.iea.org/t&c; as modified by the Climate Action Tracker.
+
+IEA. (2018b). Based on IEA data on CO2 From Fuel Combustion Â© OECD/IEA[2016], www.iea.org/statistics, Licence: www.iea.org/t&c; as modified by the Climate Action Tracker."
+,,Industry: Total,Industry electricity share in energy use ,Share of electricity in final energy use in industry,%,"Historical values for this indicator were calculated from IEA data (IEA, 2019).","IEA. (2019). Based on IEA data from Energy Statistics and Balances 2019 Â© OECD/IEA[2019], www.iea.org/statistics, Licence: www.iea.org/t&c; as modified by the Climate Action Tracker."
+,,Transport,Emissions intensity of land-based passenger transport,CO2 emissions per km travelled,g CO2 / pkm,Emissions intensity from land-based passenger transport was dervied from IEA (2017).,"IEA (2017), Energy Technology Perspectives 2017, IEA, Paris https://www.iea.org/reports/energy-technology-perspectives-2017"
+,,Transport,EV market share,% of total LDVs sold each year that are Evs,% of LDVs sold / year,The EV market share data was collected from IEA (2021; 2023; 2024) and from EAFO (2021). ,"IEA, Global EV Outlook (2021). Available at: https://www.iea.org/reports/global-ev-outlook-2021
+
+IEA, Global EV Outlook (2023). Available at: https://www.iea.org/reports/global-ev-outlook-2023
+
+IEA, Global EV Outlook (2024). Available at: https://www.iea.org/reports/global-ev-outlook-2024
+
+EAFO - European Alternative Fuels Observatory (2021). Available at: https://www.eafo.eu/"
+,,Transport,EV stock shares,% of total car stock,%,The EV stock share data was derived from IEA (2019; 2023; 2024).,"IEA, Global EV Outlook (2019). Available at: https://www.iea.org/publications/reports/globalevoutlook2019/
+
+IEA, Global EV Outlook (2023). Available at: https://www.iea.org/reports/global-ev-outlook-2023
+
+IEA, Global EV Outlook (2024). Available at: https://www.iea.org/reports/global-ev-outlook-2024"
+,,Transport,Zero emission fuels for domestic transport,"Share of electricity, hydrogen and biofuels in all domestic transport (excluding only international aviation and shipping)",%,Historical data for zero emission fuels share was calculated from IEA data (2024).,"IEA, World Energy Balances (2024). Available at: https://www.iea.org/data-and-statistics/data-product/world-energy-balances"

@@ -438,6 +438,10 @@ public class UIManager {
             } else {
                 ImGui.pushStyleColor(imgui.flag.ImGuiCol.Button, 0.15f, 0.5f, 0.15f, 1f);
                 if (ImGui.button("Narrate", 110, 28)) {
+                    System.out.println("=== NARRATE BUTTON CLICKED ===");
+                    System.out.println("narrationCallback null? " + (narrationCallback == null));
+                    System.out.println("p null? " + (p == null));
+                    System.out.println("year: " + year);
                     if (stopNarrationCallback != null) stopNarrationCallback.run();
                     // Build data-type specific narration text from real data
                     String narText = buildIssueNarration(title, p, year);
@@ -638,9 +642,12 @@ public class UIManager {
                 int yr = com.climasim.state.StateManager.getInstance().getSelectedYear();
                 com.climasim.state.StateManager.getInstance().setSelectedYear(yr);
             }
-            if ("global_warming".equals(panelName))
-                com.climasim.state.StateManager.getInstance()
-                    .enterTemperatureVisualization();
+            if ("global_warming".equals(panelName) && !closing) {
+                if (particleLayerCallback != null) {
+                    particleLayerCallback.accept("temperature", true);
+                    particleLayerCallback.accept("emissions", true); // ← ADD
+                }
+            }
  
             // ✅ Open ThreeViewPanel automatically
             if (threeViewPanel != null)

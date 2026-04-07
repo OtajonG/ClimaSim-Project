@@ -1,8 +1,8 @@
 package com.climasim.core;
 
 import com.climasim.data.DataManager;
-import com.climasim.data.models.ClimateDataService;
 import com.climasim.data.models.CO2Data;
+import com.climasim.data.models.ClimateDataService;
 import com.climasim.data.models.DeforestationData;
 import com.climasim.data.models.PolarIceData;
 import com.climasim.data.models.SeaLevelData;

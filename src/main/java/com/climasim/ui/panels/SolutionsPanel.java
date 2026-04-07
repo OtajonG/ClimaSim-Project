@@ -67,7 +67,7 @@ public class SolutionsPanel {
 
                     for (Solution solution : groupedSolutions.get(type)) {
                         String headerText = solution.getName();
-                        
+                        renderSectorBenchmarks();
                         // Add GHG reduction info if available
                         if (solution.getGhgReductionLow() > 0) {
                             headerText += String.format(" (%.1f-%.1f Gt CO₂/yr)", 
@@ -163,5 +163,67 @@ public class SolutionsPanel {
             }
         }
         ImGui.end();
+    }
+    private void renderSectorBenchmarks() {
+        com.climasim.data.DataManager dm = com.climasim.data.DataManager.getInstance();
+
+        ImGui.textColored(0.4f, 0.9f, 1.0f, 1.0f, "SECTOR BENCHMARKS — Paris 1.5C Targets");
+        ImGui.separator();
+        ImGui.textDisabled("Source: Climate Action Tracker");
+        ImGui.spacing();
+
+        String[][] sectors = {
+            {"Electricity", "Emissions intensity of electricity generation", "g CO2 / kWh"},
+            {"Electricity", "Share of renewables in electricity generation", "%"},
+            {"Electricity", "Share of wind and solar in electricity generation", "%"},
+            {"Transport",   "EV market share", "% of LDVs sold / year"},
+            {"Buildings",   "Buildings emissions intensity (per floor area, residential)", "kg CO2 / m2"},
+            {"Industry",    "Cement emissions intensity", "kg CO2 / t product"},
+        };
+
+        for (String[] s : sectors) {
+            String sector    = s[0];
+            String indicator = s[1];
+            String unit      = s[2];
+
+            Double benchmark = dm.getSectorBenchmark(sector, indicator);
+            if (benchmark == null) continue;
+
+            // Get a sample current value (use global average of available countries)
+            double sum = 0; int count = 0;
+            for (com.climasim.data.models.SectorData d : dm.getSectorHistoricalData()) {
+                if (d.sector.equals(sector) && d.indicator.contains(indicator.substring(0, 10))
+                        && d.variable.equals("historic") && d.year >= 2018) {
+                    sum += d.value; count++;
+                }
+            }
+            double current = count > 0 ? sum / count : Double.NaN;
+
+            ImGui.text(sector + " — " + indicator);
+
+            if (!Double.isNaN(current)) {
+                // Progress toward target (lower is better for emissions, higher for renewables)
+                boolean lowerIsBetter = indicator.contains("emission") || indicator.contains("coal");
+                float progress;
+                if (lowerIsBetter) {
+                    progress = (float) Math.min(1.0, benchmark / Math.max(current, 0.001));
+                } else {
+                    progress = (float) Math.min(1.0, current / Math.max(benchmark, 0.001));
+                }
+
+                // Color: green = on track, red = far off
+                ImGui.pushStyleColor(imgui.flag.ImGuiCol.PlotHistogram,
+                    1.0f - progress, progress * 0.8f, 0.1f, 1.0f);
+                ImGui.progressBar(progress, 460, 16,
+                    String.format("Current: %.1f %s | Target: %.1f %s",
+                        current, unit, benchmark, unit));
+                ImGui.popStyleColor();
+            } else {
+                ImGui.text(String.format("  1.5C target: %.1f %s", benchmark, unit));
+            }
+            ImGui.spacing();
+        }
+        ImGui.separator();
+        ImGui.spacing();
     }
 }

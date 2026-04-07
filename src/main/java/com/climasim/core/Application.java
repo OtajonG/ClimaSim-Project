@@ -236,16 +236,6 @@ public class Application {
                 camera.returnToEarth();
                 blackHoleRenderer.setEnabled(false);  
             }
-            if (particleVisualizer != null) {
-                particleVisualizer.setShowTemperature(false);
-                particleVisualizer.setShowForest(false);
-                particleVisualizer.setShowSeaLevel(false);
-                particleVisualizer.setShowDisasters(false);
-                particleVisualizer.setShowCO2(false);
-                particleVisualizer.setShowOceanPH(false);
-            }
-            if (threeViewPanel != null) threeViewPanel.onLayerDeactivated();
-            UIManager.getInstance().setActivePanel(null);
 
             // FIXED N KEY - NORTH POLE
             if (action == GLFW_PRESS && key == GLFW_KEY_N) {
@@ -289,16 +279,7 @@ public class Application {
                     System.out.println("🧊 NORTH POLE deactivated");
                 }
             }
-            if (particleVisualizer != null) {
-                particleVisualizer.setShowTemperature(false);
-                particleVisualizer.setShowForest(false);
-                particleVisualizer.setShowSeaLevel(false);
-                particleVisualizer.setShowDisasters(false);
-                particleVisualizer.setShowCO2(false);
-                particleVisualizer.setShowOceanPH(false);
-            }
-            if (threeViewPanel != null) threeViewPanel.onLayerDeactivated();
-            UIManager.getInstance().setActivePanel(null);
+            
 
             // FIXED M KEY - SOUTH POLE
             if (action == GLFW_PRESS && key == GLFW_KEY_M) {
@@ -459,6 +440,13 @@ public class Application {
                 case "sea_level":   particleVisualizer.setShowSeaLevel(enable);    break;
                 case "disasters":   particleVisualizer.setShowDisasters(enable);   break;
                 case "co2":         particleVisualizer.setShowCO2(enable);         break;
+                case "emissions":
+                    particleVisualizer.setShowEmissions(enable);
+                    if (enable) {
+                        particleVisualizer.generateEmissionsParticles(
+                            StateManager.getInstance().getSelectedYear());
+                    }
+                    break;
             }
             if (enable) particleVisualizer.updateForYear(
                 StateManager.getInstance().getSelectedYear());
