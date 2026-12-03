@@ -56,14 +56,14 @@ public class AdvancedMLClient {
             
             if (response.statusCode() == 200) {
                 String jsonResponse = response.body();
-                System.out.println("✅ Prediction response received");
+                System.out.println(" Prediction response received");
                 return parseMaximumPrediction(jsonResponse);
             } else {
-                System.err.println("❌ Prediction failed with status: " + response.statusCode());
+                System.err.println(" Prediction failed with status: " + response.statusCode());
                 System.err.println("   Response: " + response.body());
             }
         } catch (Exception e) {
-            System.err.println("❌ Error in getMaximumPrediction: " + e.getMessage());
+            System.err.println(" Error in getMaximumPrediction: " + e.getMessage());
             e.printStackTrace();
         }
         return null;

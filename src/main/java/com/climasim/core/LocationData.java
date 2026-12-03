@@ -88,19 +88,24 @@ public class LocationData {
     private void updateSeverity() {
         int latestYear = 2024;
         double severity = 0.0;
+        int metricCount = 0;
         
         if (temperatureAnomaly.containsKey(latestYear)) {
             severity += Math.min(1.0, temperatureAnomaly.get(latestYear) / 3.0);
+            metricCount++;
         }
         if (seaLevelRise.containsKey(latestYear)) {
             severity += Math.min(1.0, seaLevelRise.get(latestYear) / 500.0);
+            metricCount++;
         }
         if (co2Level.containsKey(latestYear)) {
             severity += Math.min(1.0, (co2Level.get(latestYear) - 280) / 300.0);
+            metricCount++;
         }
         
-        severity = severity / 3.0; // Average of available metrics
-        this.currentSeverity = Math.min(1.0, severity);
+        this.currentSeverity = metricCount > 0
+            ? Math.min(1.0, Math.max(0.0, severity / metricCount))
+            : 0.0;
         
         // Determine primary issue
         if (temperatureAnomaly.getOrDefault(latestYear, 0.0) > 1.5) {

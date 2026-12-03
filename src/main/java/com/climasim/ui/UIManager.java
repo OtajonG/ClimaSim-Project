@@ -1,8 +1,10 @@
 package com.climasim.ui;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
+import org.joml.Matrix4f;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_F1;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_F3;
@@ -14,16 +16,18 @@ import static org.lwjgl.glfw.GLFW.glfwSetWindowShouldClose;
 import static org.lwjgl.opengl.GL11.glViewport;
 
 import com.climasim.core.Camera;
+import com.climasim.data.models.ClimateTopic;
+import com.climasim.data.models.SolutionType;
 import com.climasim.globe.Globe;
 import com.climasim.state.AppState;
 import com.climasim.state.StateManager;
 import com.climasim.ui.panels.CelestialObjectsPanel;
-import com.climasim.ui.panels.DataLayersPanel;
 import com.climasim.ui.panels.DataVisualizationPanel;
 import com.climasim.ui.panels.DonationsPanel;
 import com.climasim.ui.panels.ImpactVisualizationPanel;
 import com.climasim.ui.panels.IssueDeepDivePanel;
 import com.climasim.ui.panels.IssueSelectionPanel;
+import com.climasim.ui.panels.LocationInsightPanel;
 import com.climasim.ui.panels.MainGlobePanel;
 import com.climasim.ui.panels.PlanetViewPanel;
 import com.climasim.ui.panels.PolarIcePanel;
@@ -50,7 +54,8 @@ public class UIManager {
     private ImGuiImplGl3  imGuiGl3;
     private long    window;
     private boolean initialized = false;
-
+    private com.climasim.globe.CityLabelRenderer cityLabelRenderer;
+    private int[] framebufferSize = {1400, 900}; // updated each frame
     private String activePanelName = null;
 
     // Panels
@@ -69,7 +74,6 @@ public class UIManager {
     private SatellitePollutionPanel       satellitePollutionPanel;
     private VisualizationControlPanel     visualizationControlPanel;
     private PolarIcePanel                 polarIcePanel;
-    private DataLayersPanel               dataLayersPanel;
     private PlanetViewPanel               planetViewPanel;
     // Add with other panel fields
     private ThreeViewPanel threeViewPanel;
@@ -90,7 +94,14 @@ public class UIManager {
     private boolean showSatellitePollution = false;
     private boolean showTemperatureClouds  = false;
     private Map<String, Object> panels   = new HashMap<>();
+    
+    private java.util.function.BiConsumer<String, Integer> issueNarrationCallback;
 
+   
+    public void setIssueNarrationCallback(
+            java.util.function.BiConsumer<String, Integer> callback) {
+        this.issueNarrationCallback = callback;
+    }
     // =========================================================================
     // CALLBACKS — registered by Application so UIManager can reach
     // ClimateParticleVisualizer and NarrationController
@@ -152,6 +163,7 @@ public class UIManager {
     }
 
     private void initializeImGui() {
+        cityLabelRenderer = new com.climasim.globe.CityLabelRenderer();
         ImGui.createContext();
         ImGuiIO io = ImGui.getIO();
         io.addConfigFlags(ImGuiConfigFlags.NavEnableKeyboard);
@@ -177,11 +189,11 @@ public class UIManager {
         ImGui.getStyle().setColor(imgui.flag.ImGuiCol.Header,         0.2f,  0.4f,  0.6f,  0.8f);
         ImGui.getStyle().setColor(imgui.flag.ImGuiCol.HeaderHovered,  0.25f, 0.5f,  0.7f,  0.9f);
         ImGui.getStyle().setColor(imgui.flag.ImGuiCol.HeaderActive,   0.3f,  0.6f,  0.8f,  1.0f);
-        ImGui.getStyle().setWindowRounding(8.0f);
-        ImGui.getStyle().setFrameRounding(4.0f);
+        ImGui.getStyle().setWindowRounding(12.0f);
+        ImGui.getStyle().setFrameRounding(8.0f);
         ImGui.getStyle().setWindowPadding(12.0f, 8.0f);
-        ImGui.getStyle().setFramePadding(8.0f, 4.0f);
-        ImGui.getStyle().setItemSpacing(8.0f, 4.0f);
+        ImGui.getStyle().setFramePadding(14.0f, 8.0f);
+        ImGui.getStyle().setItemSpacing(10.0f, 8.0f);
     }
 
     private void createPanels() {
@@ -201,11 +213,11 @@ public class UIManager {
             celestialObjectsPanel     = new CelestialObjectsPanel(sm);
             satellitePollutionPanel   = new SatellitePollutionPanel(sm);
             polarIcePanel             = new PolarIcePanel(null, sm, null);
-            dataLayersPanel           = new DataLayersPanel(particleVisualizer, globe, camera);
+            
             // In createPanels(), after visualizer is created:
             
             panels.put("polarIce",   polarIcePanel);
-            panels.put("dataLayers", dataLayersPanel);
+           
             
         } catch (Exception e) {
             System.out.println("Warning: Some panels not yet implemented: " + e.getMessage());
@@ -214,7 +226,26 @@ public class UIManager {
     public void setCamera(Camera camera) {
         this.camera = camera;
     }
-
+  
+    // showSolutionsForIssue():
+    public void showSolutionsForIssue(String issueType, String country, String countryCode) {
+        SolutionType donationType = LocationInsightPanel.mapDataTypeToSolutionType(issueType);
+        ClimateTopic topic        = LocationInsightPanel.mapDataTypeToClimateTopic(issueType);
+        StateManager.getInstance().setSolutionsContext(country, countryCode, topic, donationType);
+        StateManager.getInstance().setSelectedIssue(null);
+        StateManager.getInstance().setState(AppState.SOLUTIONS_VIEW);
+    }
+    private ClimateTopic titleToClimateTopic(String title) {
+        switch (title) {
+            case "Global Warming":      return ClimateTopic.WARMING;
+            case "Deforestation":       return ClimateTopic.DEFORESTATION;
+            case "Sea Level Rise":      return ClimateTopic.SEA_LEVEL;
+            case "Ocean Acidification": return ClimateTopic.CO2_OCEAN;
+            case "Extreme Weather":     return ClimateTopic.EXTREME_WEATHER;
+            case "Arctic Ice Loss":     return ClimateTopic.ARCTIC_ICE;
+            default:                    return ClimateTopic.WARMING;
+        }
+    }
     // =========================================================================
     // UPDATE & RENDER
     // =========================================================================
@@ -223,6 +254,11 @@ public class UIManager {
         this.deltaTime = deltaTime;
         updateFPS();
         updateFadeAnimation(deltaTime);
+    }
+    public void setTimelineMLCallback(Runnable callback) {
+        if (timelineSimulationPanel != null) {
+            timelineSimulationPanel.setMLServerStartCallback(callback);
+        }
     }
 
     public void render() {
@@ -234,10 +270,55 @@ public class UIManager {
         if (showFPSOverlay) renderFPSOverlay();
         if (showDemoWindow) ImGui.showDemoWindow(new ImBoolean(true));
         renderActivePanel();
-        renderMenuBar();
+        renderMenuBar();        
+        if (cityLabelRenderer != null && globe != null && camera != null) {
+            Matrix4f globeModel = globe.getModelMatrix();
+            // ── ADD THIS LINE ──
+            if (particleVisualizer != null) {
+                com.climasim.debug.RotationProbe.trackLondonDelta(
+                    particleVisualizer, cityLabelRenderer, globeModel, globe.getRotationY());
+            }
+
+            // City labels — use full model matrix including axial tilt
+            cityLabelRenderer.render(
+                globeModel,
+                camera.getViewMatrix(),
+                camera.getProjectionMatrix(),
+                camera.getPosition(),
+                framebufferSize[0],
+                framebufferSize[1],
+                camera.getDistance()
+            );
+
+            // Particle labels — same matrix, rendered on top
+            if (particleVisualizer != null && particleVisualizer.isAnyLayerActive()) {
+                cityLabelRenderer.renderParticleLabels(
+                    particleVisualizer.getActiveParticles(),
+                    globeModel,
+                    camera.getViewMatrix(),
+                    camera.getProjectionMatrix(),
+                    camera.getPosition(),
+                    framebufferSize[0],
+                    framebufferSize[1],
+                    camera.getDistance()
+                );
+
+                List<com.climasim.visualization.ClimateParticleVisualizer.DataParticle> formed =
+                    particleVisualizer.getFormationParticles();
+                if (!formed.isEmpty()) {
+                    cityLabelRenderer.renderFormationIcons(
+                        formed, globeModel,
+                        camera.getViewMatrix(), camera.getProjectionMatrix(),
+                        camera.getPosition(),
+                        framebufferSize[0], framebufferSize[1]
+                    );
+                }
+            }
+        }
         if (isTransitioning) ImGui.popStyleVar();
         ImGui.render();
         imGuiGl3.renderDrawData(ImGui.getDrawData());
+
     }
 
     // =========================================================================
@@ -256,12 +337,6 @@ public class UIManager {
                 PolarIcePanel pip = (PolarIcePanel) panels.get("polarIce");
                 if (pip != null) pip.render();
                 break;
-
-            case "dataLayers":
-                DataLayersPanel dlp = (DataLayersPanel) panels.get("dataLayers");
-                if (dlp != null) dlp.render(deltaTime);
-                break;
-
             case "planets":
                 if (planetViewPanel != null) planetViewPanel.render(deltaTime);
                 break;
@@ -278,9 +353,14 @@ public class UIManager {
             case "satellites":
                 showSatellitePollution = true;
                 StateManager.getInstance().enableSatellitePollution(true);
+                if (satellitePollutionPanel != null) satellitePollutionPanel.render(deltaTime);
                 break;
 
             case "blackhole":
+                // Bug 12 fix: this used to be `break;` — an empty case that rendered
+                // nothing, giving no feedback that anything had happened. Now shows
+                // a small info panel with a way back, like the other Space panels.
+                renderBlackHolePanel();
                 break;
 
             // ── Climate Issues ────────────────────────────────────────────────
@@ -345,15 +425,52 @@ public class UIManager {
                 if (threeViewPanel != null && threeViewPanel.isVisible())
                     threeViewPanel.render(deltaTime);
                 break;
+            case "emissions":
+                renderClimateIssuePanel(
+                    "Country Emissions",
+                    "emissions",
+                    "Particle COLOR = climate action rating:\n" +
+                    "  Green = 1.5C compatible\n" +
+                    "  Yellow = Insufficient\n" +
+                    "  Red = Critically insufficient\n\n" +
+                    "Particle SIZE = emissions volume\n\n" +
+                    "Source: Climate Action Tracker 2026");
+                if (threeViewPanel != null) threeViewPanel.render(deltaTime);
+                break;
 
             case "threeview":
                 if (threeViewPanel != null) threeViewPanel.render(deltaTime);
                 break;
         }
-            // ✅ REMOVED: threeViewPanel.render() was here, firing every frame
-            // ThreeViewPanel now ONLY renders when opened by a climate issue
-            // It renders itself via onLayerActivated — UIManager calls render
-            // only inside the switch case above AND via the climate issue panels
+            
+    }
+    
+    // =========================================================================
+    // BLACK HOLE PANEL — Bug 12 fix: previously this case rendered nothing at all
+    // =========================================================================
+    private void renderBlackHolePanel() {
+        ImGui.setNextWindowPos(50, 80);
+        ImGui.setNextWindowSize(380, 165);
+        ImGui.setNextWindowBgAlpha(0.93f);
+ 
+        if (ImGui.begin("Black Hole Journey", imgui.flag.ImGuiWindowFlags.NoResize)) {
+            ImGui.textWrapped(
+                "Traveling toward Sagittarius A*, the supermassive black hole " +
+                "at the center of the Milky Way.");
+            ImGui.spacing();
+            ImGui.separator();
+            ImGui.text("Press R at any time to return to Earth");
+            ImGui.spacing();
+ 
+            // Bug 12 fix: only flips the StateManager flag — Application's
+            // syncRendererStates() owns starting/stopping the camera journey,
+            // the renderer, and the narration, exactly like the B key does.
+            if (ImGui.button("Return to Earth", 200, 30)) {
+                StateManager.getInstance().enableBlackHole(false);
+                setActivePanel(null);
+            }
+        }
+        ImGui.end();
     }
 
     // =========================================================================
@@ -438,25 +555,33 @@ public class UIManager {
             } else {
                 ImGui.pushStyleColor(imgui.flag.ImGuiCol.Button, 0.15f, 0.5f, 0.15f, 1f);
                 if (ImGui.button("Narrate", 110, 28)) {
-                    System.out.println("=== NARRATE BUTTON CLICKED ===");
-                    System.out.println("narrationCallback null? " + (narrationCallback == null));
-                    System.out.println("p null? " + (p == null));
-                    System.out.println("year: " + year);
                     if (stopNarrationCallback != null) stopNarrationCallback.run();
-                    // Build data-type specific narration text from real data
-                    String narText = buildIssueNarration(title, p, year);
-                    // Trigger via TTS directly with the right text
-                    if (narrationCallback != null && p != null) {
-                        // Create a synthetic prediction with summary set to narText
-                        narrationCallback.accept(year,
-                            new com.climasim.core.ClimatePrediction(
-                                year,
-                                p.getTemperatureAnomaly(), p.getCo2Level(),
-                                p.getSeaLevelRise(), p.getArcticIceExtent(),
-                                p.getForestCover(), p.getSatelliteCount(),
-                                p.isKesslerActive(), narText,
-                                p.isMLPrediction()));
+                    // Map panel title to narration data type matching folder names
+                    String dataType = titleToNarrationDataType(title);
+                    if (issueNarrationCallback != null) {
+                        issueNarrationCallback.accept(dataType, year);
                     }
+                
+                // if (ImGui.button("Narrate", 110, 28)) {
+                //     System.out.println("=== NARRATE BUTTON CLICKED ===");
+                //     System.out.println("narrationCallback null? " + (narrationCallback == null));
+                //     System.out.println("p null? " + (p == null));
+                //     System.out.println("year: " + year);
+                //     if (stopNarrationCallback != null) stopNarrationCallback.run();
+                //     // Build data-type specific narration text from real data
+                //     String narText = buildIssueNarration(title, p, year);
+                //     // Trigger via TTS directly with the right text
+                //     if (narrationCallback != null && p != null) {
+                //         // Create a synthetic prediction with summary set to narText
+                //         narrationCallback.accept(year,
+                //             new com.climasim.core.ClimatePrediction(
+                //                 year,
+                //                 p.getTemperatureAnomaly(), p.getCo2Level(),
+                //                 p.getSeaLevelRise(), p.getArcticIceExtent(),
+                //                 p.getForestCover(), p.getSatelliteCount(),
+                //                 p.isKesslerActive(), narText,
+                //                 p.isMLPrediction()));
+                //     }
                 }
                 ImGui.popStyleColor();
             }
@@ -465,63 +590,32 @@ public class UIManager {
             if (ImGui.button("Close", 100, 28))    setActivePanel(null);
             ImGui.sameLine();
             if (ImGui.button("Timeline", 100, 28)) {
-                StateManager.getInstance().showTimelineView();
-                setActivePanel(null);
+                navigateToTimeline();
             }
             ImGui.sameLine();
-            if (ImGui.button("Solutions", 100, 28)) {
+            
+            if (ImGui.button("Solutions", 130, 36)) {
+                ClimateTopic topic = titleToClimateTopic(title);
+                SolutionType type  = titleToSolutionType(title);
+                StateManager.getInstance().setSolutionsContext(null, null, topic, type);
+                StateManager.getInstance().setSelectedIssue(null);
                 StateManager.getInstance().showSolutionsView();
                 setActivePanel(null);
             }
         }
         ImGui.end();
     }
-    private String buildIssueNarration(String title, 
-            com.climasim.core.ClimatePrediction p, int year) {
+    private String titleToNarrationDataType(String title) {
         switch (title) {
-            case "Global Warming":
-                return String.format(
-                    "Year %d. Global temperature anomaly is %+.2f degrees Celsius " +
-                    "above the 1981 to 2010 baseline. %s",
-                    year, p.getTemperatureAnomaly(),
-                    p.getTemperatureAnomaly() > 1.5
-                        ? "The Paris Agreement 1.5 degree limit has been exceeded."
-                        : "Warming is accelerating driven by greenhouse gas emissions.");
-            case "Deforestation":
-                return String.format(
-                    "Year %d. Global forest cover stands at %.0f million hectares. " +
-                    "%.0f million hectares have been lost since 1990. " +
-                    "The Amazon, Congo Basin, and Southeast Asia are most affected.",
-                    year, p.getForestCover(), 4343.0 - p.getForestCover());
-            case "Sea Level Rise":
-                return String.format(
-                    "Year %d. Sea levels have risen %.0f millimeters since 1993. " +
-                    "Coastal cities including Miami, Jakarta, and Amsterdam face " +
-                    "increasing flood risk.",
-                    year, p.getSeaLevelRise());
-            case "Ocean Acidification":
-                return String.format(
-                    "Year %d. Atmospheric CO2 is at %.1f parts per million. " +
-                    "Ocean pH has dropped significantly from pre-industrial levels. " +
-                    "Coral reefs and shellfish are under severe threat.",
-                    year, p.getCo2Level());
-            case "Extreme Weather":
-                return String.format(
-                    "Year %d. With a temperature anomaly of %+.2f degrees, " +
-                    "extreme weather events are intensifying globally. " +
-                    "Hurricanes, floods, and droughts are becoming more frequent and severe.",
-                    year, p.getTemperatureAnomaly());
-            case "Arctic Ice Loss":
-                return String.format(
-                    "Year %d. Arctic sea ice extent is %.1f million square kilometers. " +
-                    "This represents a dramatic decline from the 1979 baseline of 7 million square kilometers. " +
-                    "Ice-free Arctic summers may occur before 2050.",
-                    year, p.getArcticIceExtent());
-            default:
-                return p.getSummary();
+            case "Global Warming":        return "temperature";
+            case "Deforestation":         return "deforestation";
+            case "Sea Level Rise":        return "sea_level";
+            case "Ocean Acidification":   return "co2";
+            case "Extreme Weather":       return "weather";
+            case "Arctic Ice Loss":       return "arctic_ice";
+            default:                      return "temperature";
         }
     }
-
     // =========================================================================
     // MENU BAR
     // =========================================================================
@@ -534,6 +628,17 @@ public class UIManager {
             }
             if (ImGui.menuItem("Main View")) {
                 StateManager.getInstance().setState(AppState.MAIN_GLOBE); setActivePanel(null);
+            }
+            ImGui.separator();
+            // ── View mode toggle ──────────────────────────────────────────────
+            // Explorer = full daylight, NASA-style (default for climate analysis)
+            // Realistic = real day/night terminator (used in space/orbital view)
+            boolean isExplorer = (globe != null && globe.isExplorerMode());
+            if (ImGui.menuItem("Explorer Mode (Full Daylight)", "", isExplorer)) {
+                if (globe != null) globe.setExplorerMode(true);
+            }
+            if (ImGui.menuItem("Realistic Mode (Day/Night)", "", !isExplorer)) {
+                if (globe != null) globe.setExplorerMode(false);
             }
             ImGui.separator();
             if (ImGui.menuItem("Exit")) glfwSetWindowShouldClose(window, true);
@@ -551,6 +656,8 @@ public class UIManager {
         if (ImGui.beginMenu("Climate Issues")) {
             if (ImGui.menuItem("Global Warming",      "", "global_warming".equals(activePanelName)))
                 toggleIssuePanel("global_warming",  "temperature");
+            if (ImGui.menuItem("Country Emissions", "", "emissions".equals(activePanelName)))
+                toggleIssuePanel("emissions", "emissions");
             if (ImGui.menuItem("Deforestation",       "", "deforestation".equals(activePanelName)))
                 toggleIssuePanel("deforestation",   "forest");
             if (ImGui.menuItem("Sea Level Rise",      "", "sea_level".equals(activePanelName)))
@@ -562,8 +669,13 @@ public class UIManager {
             if (ImGui.menuItem("Arctic Ice",          "", "arctic_ice".equals(activePanelName)))
                 toggleIssuePanel("arctic_ice",      null);
             ImGui.separator();
+            // menu bar's "View Solutions" — deliberate browse-everything, not tied to one issue:
             if (ImGui.menuItem("View Solutions")) {
-                StateManager.getInstance().showSolutionsView(); setActivePanel(null);
+                StateManager.getInstance().clearSolutionsFilter();
+                StateManager.getInstance().setSelectedIssue(null);
+                StateManager.getInstance().setSolutionsBrowseAll(true);
+                StateManager.getInstance().showSolutionsView();
+                setActivePanel(null);
             }
             ImGui.endMenu();
         }
@@ -581,8 +693,11 @@ public class UIManager {
                 StateManager.getInstance().enableSatellitePollution(open);
                 setActivePanel(open ? "satellites" : null);
             }
-            if (ImGui.menuItem("Black Hole Journey", "", "blackhole".equals(activePanelName)))
-                setActivePanel("blackhole".equals(activePanelName) ? null : "blackhole");
+            if (ImGui.menuItem("Black Hole Journey", "", "blackhole".equals(activePanelName))) {
+                boolean open = !"blackhole".equals(activePanelName);
+                StateManager.getInstance().enableBlackHole(open);
+                setActivePanel(open ? "blackhole" : null);
+            }
             ImGui.endMenu();
         }
 
@@ -603,6 +718,18 @@ public class UIManager {
 
         ImGui.endMainMenuBar();
     }
+    private SolutionType titleToSolutionType(String title) {
+        switch (title) {
+            case "Global Warming":      return SolutionType.RENEWABLE_ENERGY;
+            case "Deforestation":       return SolutionType.CONSERVATION;   // was REFORESTATION
+            case "Sea Level Rise":      return SolutionType.CONSERVATION;
+            case "Ocean Acidification": return SolutionType.CARBON_CAPTURE;
+            case "Extreme Weather":     return SolutionType.TECHNOLOGY;     // was POLICY_CHANGE
+            case "Arctic Ice Loss":     return SolutionType.CONSERVATION;
+            case "Country Emissions":   return SolutionType.RENEWABLE_ENERGY;
+            default:                    return SolutionType.TECHNOLOGY;
+        }
+    }
 
     // =========================================================================
     // ISSUE TOGGLE HELPER
@@ -613,8 +740,9 @@ public class UIManager {
         // Clear all particle layers first
         if (particleLayerCallback != null) {
             for (String l : new String[]
-                    {"temperature","forest","sea_level","disasters","co2","ocean_ph"})
+                    {"temperature","forest","sea_level","disasters","co2","ocean_ph", "emissions"}) {
                 particleLayerCallback.accept(l, false);
+            }
         }
         // Also exit temperature visualization state so heatmap clears
         StateManager.getInstance().exitTemperatureVisualization();
@@ -638,15 +766,8 @@ public class UIManager {
             // Opening — enable particle layer
             if (particleLayer != null && particleLayerCallback != null) {
                 particleLayerCallback.accept(particleLayer, true);
-                // Force visualizer refresh
                 int yr = com.climasim.state.StateManager.getInstance().getSelectedYear();
                 com.climasim.state.StateManager.getInstance().setSelectedYear(yr);
-            }
-            if ("global_warming".equals(panelName) && !closing) {
-                if (particleLayerCallback != null) {
-                    particleLayerCallback.accept("temperature", true);
-                    particleLayerCallback.accept("emissions", true); // ← ADD
-                }
             }
  
             // ✅ Open ThreeViewPanel automatically
@@ -661,6 +782,14 @@ public class UIManager {
  
             setActivePanel(panelName);
         }
+    }
+    public void setGlobeForTimeline(com.climasim.globe.Globe g) {
+        if (timelineSimulationPanel != null)
+            timelineSimulationPanel.setGlobe(g);
+    }
+    public void setFramebufferSize(int w, int h) {
+      framebufferSize[0] = w;
+      framebufferSize[1] = h;
     }
     // =========================================================================
     // STATE PANEL ROUTING
@@ -681,8 +810,9 @@ public class UIManager {
                 if (issueDeepDivePanel != null) issueDeepDivePanel.render();
                 else renderMainViewFallback(); break;
             case DATA_VISUALIZATION:
-                renderDataVisualizationFallback(); break;
-            case TIMELINE_VIEW:
+                if (dataVisualizationPanel != null) dataVisualizationPanel.render();
+                else renderDataVisualizationFallback(); break;
+            case TIMELINE_VIEW: case TIMELINE_SIMULATION:
                 if (timelineSimulationPanel != null) timelineSimulationPanel.render(deltaTime);
                 else renderMainViewFallback(); break;
             case SOLUTIONS_VIEW:
@@ -695,7 +825,38 @@ public class UIManager {
                 if (temperatureVisualizationPanel != null)
                     temperatureVisualizationPanel.render(deltaTime);
                 else renderTemperatureVisualizationFallback(); break;
+            case IMPACT_VISUALIZATION:
+                if (impactVisualizationPanel != null) impactVisualizationPanel.render(deltaTime);
+                else renderMainViewFallback(); break;
+            case SETTINGS:
+                if (settingsPanel != null) settingsPanel.render();
+                else renderMainViewFallback(); break;
+            case LOADING:
+                renderLoadingFallback(); break;
+            case ERROR:
+                renderErrorFallback(); break;
         }
+    }
+
+    private void renderLoadingFallback() {
+        ImGui.setNextWindowPos(ImGui.getMainViewport().getWorkSizeX()*0.5f-150,
+                            ImGui.getMainViewport().getWorkSizeY()*0.5f-40);
+        ImGui.setNextWindowSize(300, 80);
+        if (ImGui.begin("Loading",
+                imgui.flag.ImGuiWindowFlags.NoResize | imgui.flag.ImGuiWindowFlags.NoTitleBar)) {
+            ImGui.text("Loading...");
+        }
+        ImGui.end();
+    }
+
+    private void renderErrorFallback() {
+        ImGui.setNextWindowPos(50, 50); ImGui.setNextWindowSize(400, 200);
+        if (ImGui.begin("Error", imgui.flag.ImGuiWindowFlags.NoResize)) {
+            ImGui.textColored(1f, 0.3f, 0.3f, 1f, "Something went wrong.");
+            if (ImGui.button("Back to Main View", 200, 30))
+                StateManager.getInstance().setState(AppState.MAIN_VIEW);
+        }
+        ImGui.end();
     }
 
     // =========================================================================
@@ -840,6 +1001,9 @@ public class UIManager {
     private boolean panelVisible_threeView() {
         return threeViewPanel != null && threeViewPanel.isVisible();
     }
+    public void setParticleVisualizer(ClimateParticleVisualizer visualizer) {
+        this.particleVisualizer = visualizer;
+    }
     // =========================================================================
     // PANEL MANAGEMENT
     // =========================================================================
@@ -852,7 +1016,8 @@ public class UIManager {
             panelName.equals("sea_level")       ||
             panelName.equals("ocean_acid")      ||
             panelName.equals("extreme_weather") ||
-            panelName.equals("arctic_ice"));
+            panelName.equals("arctic_ice")      ||
+            panelName.equals("emissions"));
 
         // Switching TO timeline while a climate issue was active —
         // keep ThreeViewPanel alive (user is still in climate context)
@@ -862,7 +1027,8 @@ public class UIManager {
             activePanelName.equals("sea_level")       ||
             activePanelName.equals("ocean_acid")      ||
             activePanelName.equals("extreme_weather") ||
-            activePanelName.equals("arctic_ice"));
+            activePanelName.equals("arctic_ice")      ||
+            activePanelName.equals("emissions"));
 
         boolean isTimelineSwitch = panelName == null && wasClimateIssue;
 
@@ -891,6 +1057,9 @@ public class UIManager {
             showCelestialObjects = false;
             StateManager.getInstance().enableCelestialObjects(false);
         }
+        if ("blackhole".equals(activePanelName) && !"blackhole".equals(panelName)) {
+            StateManager.getInstance().enableBlackHole(false);
+        }
 
         // ── Toggle logic ──────────────────────────────────────────────────────
         if (panelName != null && panelName.equals(activePanelName)) {
@@ -905,7 +1074,15 @@ public class UIManager {
     public String  getActivePanelName()              { return activePanelName; }
     public Object  getPanel(String name)             { return panels.get(name); }
     public void    registerPanel(String n, Object p) { panels.put(n, p); }
-    public void    showPanel(String name)            { setActivePanel(name); }
+    public void showPanel(String name) {
+        // Idempotent open. Do NOT delegate to setActivePanel's toggle logic here —
+        // the N/M key handlers call showPanel("polarIce") every time either pole
+        // is activated, even when "polarIce" is already the active panel from the
+        // other pole. Using setActivePanel directly would toggle it closed.
+        if (!name.equals(activePanelName)) {
+            setActivePanel(name);
+        }
+    }
     public void hidePanel(String name) {
         if (name.equals(activePanelName)) {
             activePanelName = null;
@@ -932,15 +1109,34 @@ public class UIManager {
     public void setGlobe(Globe globe) {
         this.globe = globe;
     }
-   
+    public void setPolarIceCameraForTimeline(
+            com.climasim.core.PolarIceCameraController cam) {
+        if (timelineSimulationPanel != null)
+            timelineSimulationPanel.setPolarIceCamera(cam);
+    }
+    
     public void navigateToTimeline() {
-        // Keep active panel name so timeline knows which layer
         String currentPanel = activePanelName;
+        // Pass active layer to timeline BEFORE state change
+        if (timelineSimulationPanel != null && currentPanel != null) {
+            timelineSimulationPanel.setActiveLayer(
+                layerNameFromPanel(currentPanel));
+        }
         StateManager.getInstance().showTimelineView();
-        // Re-set active panel so timeline still knows the layer
+        // Restore so ThreeViewPanel stays open
         activePanelName = currentPanel;
-        // Make sure ThreeViewPanel stays visible
-        // (don't call setActivePanel — that would trigger onLayerDeactivated)
+    }
+    private String layerNameFromPanel(String panelName) {
+        switch (panelName) {
+            case "global_warming":  return "temperature";
+            case "deforestation":   return "forest";
+            case "sea_level":       return "sea_level";
+            case "extreme_weather": return "disasters";
+            case "ocean_acid":      return "co2";
+            case "arctic_ice":      return "arctic_ice";
+            case "emissions":       return "emissions";
+            default:                return panelName;
+        }
     }
 
     public void initializeVisualizationPanels(Object hm, Object g, Object c) {}

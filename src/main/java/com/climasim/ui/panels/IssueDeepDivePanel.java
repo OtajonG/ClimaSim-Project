@@ -47,7 +47,7 @@ public class IssueDeepDivePanel {
 
         if (ImGui.begin("Issue Analysis", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove)) {
             // Use getTitle() instead of getName() - assuming ClimateIssue has this method
-            ImGui.text("🔍 " + selectedIssue.getTitle());
+            ImGui.text(" " + selectedIssue.getTitle());
             ImGui.separator();
 
             // Show the description from DataManager
@@ -77,7 +77,7 @@ public class IssueDeepDivePanel {
                     ImGui.pushID("subissue_" + subIssue.getName());
 
                     // Sub-issue info button (original functionality)
-                    String infoButtonText = "🔸 " + subIssue.getName();
+                    String infoButtonText = " " + subIssue.getName();
                     if (ImGui.button(infoButtonText, 350, 40)) {
                         stateManager.selectSubIssue(subIssue);
                     }
@@ -97,7 +97,7 @@ public class IssueDeepDivePanel {
                     ImGui.pushStyleColor(ImGuiCol.ButtonHovered, 0.2f, 0.8f, 0.3f, 1.0f);
                     ImGui.pushStyleColor(ImGuiCol.ButtonActive, 0.1f, 0.6f, 0.2f, 1.0f);
 
-                    if (ImGui.button("💡 Solutions", 150, 40)) {
+                    if (ImGui.button(" Solutions", 150, 40)) {
                         // Create a temporary ClimateIssue from the SubIssue for the solutions panel
                         // You might need to adapt this based on your actual data model structure
                         ClimateIssue issueForSolutions = createIssueFromSubIssue(subIssue, selectedIssue);
@@ -131,7 +131,7 @@ public class IssueDeepDivePanel {
                 ImGui.pushStyleColor(ImGuiCol.ButtonHovered, 0.2f, 0.8f, 0.3f, 1.0f);
                 ImGui.pushStyleColor(ImGuiCol.ButtonActive, 0.1f, 0.6f, 0.2f, 1.0f);
 
-                if (ImGui.button("💡 View Solutions for " + selectedIssue.getTitle(), 450, 40)) {
+                if (ImGui.button(" View Solutions for " + selectedIssue.getTitle(), 450, 40)) {
                     // Selected issue is already set, just navigate to solutions
                     stateManager.setState(AppState.SOLUTIONS_VIEW);
                 }
@@ -148,7 +148,7 @@ public class IssueDeepDivePanel {
             ImGui.spacing();
             ImGui.pushStyleColor(ImGuiCol.Text, 0.7f, 0.7f, 0.7f, 1.0f);
             ImGui.textWrapped(
-                    "💡 Click on sub-issue names for details, or click 'Solutions' to explore solutions for that specific issue.");
+                    " Click on sub-issue names for details, or click 'Solutions' to explore solutions for that specific issue.");
             ImGui.popStyleColor();
         }
         ImGui.end();
@@ -161,17 +161,17 @@ public class IssueDeepDivePanel {
         ImGui.setNextWindowSize(400, 50); // Made wider to accommodate new button
 
         if (ImGui.begin("Navigation##deepdive", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize)) {
-            if (ImGui.button("← Back to Issues")) {
+            if (ImGui.button("Back to Issues")) {
                 stateManager.setState(AppState.ISSUE_SELECTION);
             }
             ImGui.sameLine();
-            if (ImGui.button("📊 View All Data")) {
+            if (ImGui.button(" View All Data")) {
                 stateManager.setState(AppState.DATA_VISUALIZATION);
             }
             ImGui.sameLine();
             // Add a general solutions button for the main issue
             ImGui.pushStyleColor(ImGuiCol.Button, 0.2f, 0.7f, 0.3f, 1.0f);
-            if (ImGui.button("💡 Main Solutions")) {
+            if (ImGui.button(" Main Solutions")) {
                 stateManager.setState(AppState.SOLUTIONS_VIEW);
             }
             ImGui.popStyleColor();
@@ -216,39 +216,30 @@ public class IssueDeepDivePanel {
         if (yearData == null)
             return;
 
-        // Climate data window - moved position to accommodate wider sub-issues panel
         ImGui.setNextWindowPos(720, 10);
         ImGui.setNextWindowSize(400, 200);
 
         if (ImGui.begin("Climate Data (" + selectedYear + ")", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove)) {
-            ClimateIssue selectedIssue = stateManager.getSelectedIssue();
-            String issueId = selectedIssue.getId().toLowerCase();
+            // Every ClimateIssue in this app is a per-country rating (see
+            // DataManager.loadClimateIssues() — id/title come from the country
+            // name, e.g. id="iceland", never a topic id like "global_warming").
+            // The old issueId.contains(...) checks assumed topic-based ids that
+            // don't exist here, so they almost never matched — and for Iceland
+            // specifically, "iceland" contains "ice", which wrongly fired the
+            // Arctic Ice section on every Iceland climate-action view. Since
+            // every issue is a country, all indicators are relevant — show
+            // them all instead of guessing from a substring.
+            ImGui.text(" Global Temperature: " + String.format("%.2f°C", yearData.getGlobalTemperature()));
+            ImGui.text(" Temperature Anomaly: +" + String.format("%.2f°C", yearData.getTemperatureAnomaly()));
+            ImGui.text(" Ocean pH: " + String.format("%.2f", yearData.getOceanPH()));
+            ImGui.text(" Sea Level Change: +" + String.format("%.1fmm", yearData.getSeaLevelChange()));
+            ImGui.text(" Forest Cover: " + String.format("%.1f%%", yearData.getGlobalForestCover()));
+            ImGui.text(" Arctic Ice: " + String.format("%.1f million km²", yearData.getArcticIceExtent()));
 
-            // Show relevant data based on the selected issue
-            if (issueId.contains("global_warming") || issueId.contains("temperature")) {
-                ImGui.text("🌡️ Global Temperature: " + String.format("%.2f°C", yearData.getGlobalTemperature()));
-                ImGui.text("📈 Temperature Anomaly: +" + String.format("%.2f°C", yearData.getTemperatureAnomaly()));
-            }
-
-            if (issueId.contains("ocean")) {
-                ImGui.text("🌊 Ocean pH: " + String.format("%.2f", yearData.getOceanPH()));
-                ImGui.text("📏 Sea Level Change: +" + String.format("%.1fmm", yearData.getSeaLevelChange()));
-            }
-
-            if (issueId.contains("forest") || issueId.contains("deforestation")) {
-                ImGui.text("🌳 Forest Cover: " + String.format("%.1f%%", yearData.getGlobalForestCover()));
-            }
-
-            if (issueId.contains("ice") || issueId.contains("arctic")) {
-                ImGui.text("🧊 Arctic Ice: " + String.format("%.1f million km²", yearData.getArcticIceExtent()));
-            }
-
-            // Always show these key indicators
             ImGui.separator();
-            ImGui.text("🏭 CO₂ Level: " + String.format("%.1f ppm", yearData.getCo2Level()));
-            ImGui.text("⛈️ Extreme Weather: " + yearData.getExtremeWeatherEvents() + " events");
+            ImGui.text(" CO₂ Level: " + String.format("%.1f ppm", yearData.getCo2Level()));
+            ImGui.text(" Extreme Weather: " + yearData.getExtremeWeatherEvents() + " events");
 
-            // Show the year summary if available
             if (yearData.getSummary() != null && !yearData.getSummary().isEmpty()) {
                 ImGui.spacing();
                 ImGui.text("Summary:");

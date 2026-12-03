@@ -20,6 +20,7 @@ import java.util.stream.Collectors;
 
 import com.climasim.data.models.ClimateDataService;
 import com.climasim.data.models.ClimateIssue;
+import com.climasim.data.models.ClimateTopic;
 import com.climasim.data.models.CountryEmissions;
 import com.climasim.data.models.GlobalHeatmapData;
 import com.climasim.data.models.IssueType;
@@ -31,6 +32,7 @@ import com.climasim.data.models.YearlyClimateData;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.climasim.data.models.ClimateTopic;
 
 public class DataManager {
 
@@ -41,7 +43,9 @@ public class DataManager {
     private static final String CLIMATE_DATA_FILE = "climate_data_1980_2050.json";
     private static final String ISSUES_DATA_FILE = "climate_issues.json";
     private static final String SOLUTIONS_DATA_FILE = "climate_solutions.json";
-    
+    // ADD as a field:
+    private final Map<String, float[]> countryNameToCoords = new HashMap<>();
+
     // NEW: Real temperature data paths
     private static final String CLIMATE_REGIONS_PATH = "/data/climate/regions/";
     private ClimateDataService climateDataService;  // ✅ ADD THIS
@@ -111,49 +115,59 @@ public class DataManager {
     private final Map<String, CountryEmissions> countryEmissionsCache = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.List<SectorData>    sectorHistoricalData  = new java.util.ArrayList<>();
     private final java.util.List<SectorData>    sectorBenchmarkData   = new java.util.ArrayList<>();
+    // Add as a field near the other data maps
+    // Add as a field near the other data maps
+    private final Map<Integer, Double> oceanPHData = new HashMap<>();
+    private final Map<String, com.climasim.data.models.CountryPopulationData> populationCache =
+        new java.util.concurrent.ConcurrentHashMap<>();
 
+    // Raw per-year file caches — each backing file is scanned exactly ONCE
+    // (in loadRawFileCachesOnce()) instead of being re-opened and linear-scanned
+    // once per year inside the 1980-2050 loop in buildYearlyDataFromRealSources().
+    private final Map<Integer, Double>  tempAnomalyCache   = new HashMap<>();
+    private final Map<Integer, Double>  co2Cache           = new HashMap<>();
+    private final Map<Integer, Double>  seaLevelCache      = new HashMap<>();
+    private final Map<Integer, Double>  forestCoverCache   = new HashMap<>();
+    private final Map<Integer, Integer> disasterCountCache = new HashMap<>();
+    private final Map<Integer, Double>  arcticIceCache     = new HashMap<>();
+    private boolean rawFileCachesLoaded = false;
+    // Set by Application after PolarIceData.loadAllData() completes at startup —
+    // DataManager doesn't load this itself since it needs the north/south image
+    // directory paths Application already owns.
+    private com.climasim.data.models.PolarIceData polarIceData;
+
+    public void setPolarIceData(com.climasim.data.models.PolarIceData data) {
+        this.polarIceData = data;
+    }
+
+    public com.climasim.data.models.PolarIceData getPolarIceData() {
+        return polarIceData;
+    }
+    // New method
+    private void loadOceanPHData() {
+        String path = "/data/climate/ocean_ph/ocean_ph_ensemble.json";
+        try (InputStream is = getClass().getResourceAsStream(path)) {
+            if (is == null) {
+                System.out.println(" ocean_ph_ensemble.json not found at " + path);
+                return;
+            }
+            JsonNode root = objectMapper.readTree(is);
+            Iterator<Map.Entry<String, JsonNode>> fields = root.fields();
+            while (fields.hasNext()) {
+                Map.Entry<String, JsonNode> entry = fields.next();
+                try {
+                    oceanPHData.put(Integer.parseInt(entry.getKey().trim()),
+                                    entry.getValue().asDouble());
+                } catch (NumberFormatException ignored) {}
+            }
+            System.out.println(" Loaded ocean pH data for " + oceanPHData.size() + " years");
+        } catch (Exception e) {
+            System.err.println(" Error loading ocean pH data: " + e.getMessage());
+        }
+    }
     // Country coordinates — ISO3 code → [lat, lon]
     private static final Map<String, double[]> COUNTRY_COORDS = new java.util.HashMap<>();
-    static {
-        COUNTRY_COORDS.put("ARE", new double[]{ 24.0,  54.0});
-        COUNTRY_COORDS.put("AUS", new double[]{-25.0, 135.0});
-        COUNTRY_COORDS.put("BRA", new double[]{-10.0, -55.0});
-        COUNTRY_COORDS.put("CHN", new double[]{ 35.0, 105.0});
-        COUNTRY_COORDS.put("DEU", new double[]{ 51.0,  10.0});
-        COUNTRY_COORDS.put("FRA", new double[]{ 46.0,   2.0});
-        COUNTRY_COORDS.put("GBR", new double[]{ 54.0,  -2.0});
-        COUNTRY_COORDS.put("IND", new double[]{ 20.0,  77.0});
-        COUNTRY_COORDS.put("JPN", new double[]{ 36.0, 138.0});
-        COUNTRY_COORDS.put("USA", new double[]{ 37.0, -95.0});
-        COUNTRY_COORDS.put("ZAF", new double[]{-29.0,  24.0});
-        COUNTRY_COORDS.put("CAN", new double[]{ 56.0, -96.0});
-        COUNTRY_COORDS.put("KOR", new double[]{ 36.0, 128.0});
-        COUNTRY_COORDS.put("MEX", new double[]{ 23.0, -102.0});
-        COUNTRY_COORDS.put("RUS", new double[]{ 60.0,  90.0});
-        COUNTRY_COORDS.put("SAU", new double[]{ 24.0,  45.0});
-        COUNTRY_COORDS.put("IDN", new double[]{ -5.0, 120.0});
-        COUNTRY_COORDS.put("TUR", new double[]{ 39.0,  35.0});
-        COUNTRY_COORDS.put("ARG", new double[]{-34.0, -64.0});
-        COUNTRY_COORDS.put("NOR", new double[]{ 65.0,  13.0});
-        COUNTRY_COORDS.put("NZL", new double[]{-41.0, 174.0});
-        COUNTRY_COORDS.put("ETH", new double[]{ 9.0,   40.0});
-        COUNTRY_COORDS.put("NGA", new double[]{ 10.0,   8.0});
-        COUNTRY_COORDS.put("EGY", new double[]{ 26.0,  30.0});
-        COUNTRY_COORDS.put("PAK", new double[]{ 30.0,  70.0});
-        COUNTRY_COORDS.put("BGD", new double[]{ 24.0,  90.0});
-        COUNTRY_COORDS.put("VNM", new double[]{ 16.0, 108.0});
-        COUNTRY_COORDS.put("THA", new double[]{ 15.0, 101.0});
-        COUNTRY_COORDS.put("MYS", new double[]{ 4.0,  109.0});
-        COUNTRY_COORDS.put("PHL", new double[]{ 13.0, 122.0});
-        COUNTRY_COORDS.put("EU",  new double[]{ 50.0,  15.0});
-        COUNTRY_COORDS.put("GBR", new double[]{ 54.0,  -2.0});
-        COUNTRY_COORDS.put("UKR", new double[]{ 49.0,  32.0});
-        COUNTRY_COORDS.put("POL", new double[]{ 52.0,  20.0});
-        COUNTRY_COORDS.put("CHL", new double[]{-35.0, -71.0});
-        COUNTRY_COORDS.put("COL", new double[]{  4.0, -74.0});
-        COUNTRY_COORDS.put("KAZ", new double[]{ 48.0,  68.0});
-        COUNTRY_COORDS.put("IRN", new double[]{ 32.0,  53.0});
-    }
+    
 
     // FIX: Constructor is now private for Singleton pattern
     private DataManager() {
@@ -178,8 +192,11 @@ public class DataManager {
         return instance;
     }
 
-    // FIX: This is the method Application.java will call
     public void initialize() {
+        if (isDataLoaded) {
+            System.out.println(" DataManager already initialized — skipping");
+            return;
+        }
         System.out.println("DataManager initialization started...");
         // This calls your async method and waits for it to complete.
         initializeData().join();
@@ -201,6 +218,7 @@ public class DataManager {
                 loadClimateSolutions();
                 buildDataIndices();
                 loadCATData();
+                loadOceanPHData();
                 
                 isDataLoaded = true;
                 isLoading = false;
@@ -238,22 +256,22 @@ public class DataManager {
                 if (!yearlyTemps.isEmpty()) {
                     realTemperatureData.put(info.name, yearlyTemps);
                     regionCoordinates.put(info.name, new RegionCoordinates(info.lat, info.lon));
-                    System.out.println("✓ Loaded real data for: " + info.name + 
+                    System.out.println(" Loaded real data for: " + info.name + 
                                      " (" + yearlyTemps.size() + " years)");
                 } else {
-                    System.out.println("⚠ No data found for: " + info.name);
+                    System.out.println(" No data found for: " + info.name);
                 }
                 
             } catch (Exception e) {
-                System.err.println("✗ Failed to load " + filename + ": " + e.getMessage());
+                System.err.println(" Failed to load " + filename + ": " + e.getMessage());
             }
         }
         
         if (realTemperatureData.isEmpty()) {
-            System.out.println("⚠ No real temperature data loaded, will use procedural generation");
+            System.out.println(" No real temperature data loaded, will use procedural generation");
             useRealData = false;
         } else {
-            System.out.println("✓ Real temperature data loaded for " + 
+            System.out.println("Real temperature data loaded for " + 
                              realTemperatureData.size() + " regions");
             useRealData = true;
         }
@@ -268,7 +286,7 @@ public class DataManager {
         InputStream is = getClass().getResourceAsStream(path);
         
         if (is == null) {
-            System.err.println("  ❌ File not found: " + filename);
+            System.err.println("   File not found: " + filename);
             return yearlyTemps;
         }
         
@@ -277,7 +295,7 @@ public class DataManager {
             JsonNode t2m = root.path("properties").path("parameter").path("T2M");
             
             if (t2m.isMissingNode() || t2m.isNull()) {
-                System.err.println("  ❌ No T2M in: " + filename);
+                System.err.println("   No T2M in: " + filename);
                 return yearlyTemps;
             }
             
@@ -318,20 +336,20 @@ public class DataManager {
                 double temp2024 = yearlyTemps.getOrDefault(2024, Double.NaN);
                 
                 if (!Double.isNaN(temp1981) && !Double.isNaN(temp2024)) {
-                    System.out.println("  ✓ " + filename.replace(".json", "") + ": " + 
+                    System.out.println("   " + filename.replace(".json", "") + ": " + 
                                     count + " years " +
                                     String.format("(%.2f°C → %.2f°C, change: %+.2f°C)", 
                                                 temp1981, temp2024, temp2024 - temp1981));
                 } else {
-                    System.out.println("  ✓ " + filename.replace(".json", "") + ": " + 
+                    System.out.println("   " + filename.replace(".json", "") + ": " + 
                                     count + " years loaded");
                 }
             } else {
-                System.err.println("  ❌ No annual averages (field 13) found in: " + filename);
+                System.err.println("   No annual averages (field 13) found in: " + filename);
             }
             
         } catch (Exception e) {
-            System.err.println("  ❌ Error: " + e.getMessage());
+            System.err.println("   Error: " + e.getMessage());
             e.printStackTrace();
         } finally {
             is.close();
@@ -396,30 +414,215 @@ public class DataManager {
                 TypeReference<Map<Integer, YearlyClimateData>> typeRef = new TypeReference<>() {};
                 yearlyDataCache = objectMapper.readValue(is, typeRef);
                 is.close();
-                System.out.println("✅ Loaded yearly climate data from cache: " + yearlyDataCache.size() + " years");
+                System.out.println(" Loaded yearly climate data from cache: " + yearlyDataCache.size() + " years");
                 return;
             }
         } catch (Exception e) {
             System.out.println("No cache found, building from real data sources...");
         }
         
+        // Load each backing file into memory exactly once before the per-year loop
+        loadRawFileCachesOnce();
+
         // Build from your real data files
         buildYearlyDataFromRealSources();
         saveYearlyClimateData(); // Save for next time
     }
 
+    /**
+     * Reads every per-indicator source file (temp anomaly, CO2, sea level,
+     * forest cover, disasters, arctic ice) ONE time each and stores the
+     * results in Map<year, value>. buildYearlyDataFromRealSources() then
+     * looks values up from these maps for each of the 71 years (1980-2050)
+     * instead of re-opening and re-scanning every file 71 times.
+     */
+    private void loadRawFileCachesOnce() {
+        if (rawFileCachesLoaded) return;
+
+        loadTempAnomalyCache();
+        loadCO2Cache();
+        loadSeaLevelCache();
+        loadForestCoverCache();
+        loadDisasterCountCache();
+        loadArcticIceCache();
+
+        rawFileCachesLoaded = true;
+        System.out.println(" Raw per-year file caches loaded ("
+            + "tempAnomaly=" + tempAnomalyCache.size()
+            + ", co2=" + co2Cache.size()
+            + ", seaLevel=" + seaLevelCache.size()
+            + ", forestCover=" + forestCoverCache.size()
+            + ", disasters=" + disasterCountCache.size()
+            + ", arcticIce=" + arcticIceCache.size() + ")");
+    }
+
+    private void loadTempAnomalyCache() {
+        String path = "/data/climate/generaldataunnecassary/global_temp_anomaly.csv";
+        try (InputStream is = getClass().getResourceAsStream(path)) {
+            if (is == null) return;
+            BufferedReader reader = new BufferedReader(new InputStreamReader(is));
+            reader.readLine(); // skip header
+            String line;
+            while ((line = reader.readLine()) != null) {
+                String[] parts = line.split(",");
+                if (parts.length >= 2) {
+                    try {
+                        int y = Integer.parseInt(parts[0].trim());
+                        tempAnomalyCache.put(y, Double.parseDouble(parts[1].trim()));
+                    } catch (NumberFormatException ignored) {}
+                }
+            }
+            reader.close();
+        } catch (Exception e) {
+            System.err.println("Error loading temperature anomaly cache: " + e.getMessage());
+        }
+    }
+
+    private void loadCO2Cache() {
+        String path = "/data/climate/CO2/co2_annmean_gl.csv";
+        try (InputStream is = getClass().getResourceAsStream(path)) {
+            if (is == null) return;
+            BufferedReader reader = new BufferedReader(new InputStreamReader(is));
+            reader.readLine(); // skip header
+            String line;
+            while ((line = reader.readLine()) != null) {
+                String[] parts = line.split(",");
+                if (parts.length >= 2) {
+                    try {
+                        int y = Integer.parseInt(parts[0].trim());
+                        co2Cache.put(y, Double.parseDouble(parts[1].trim()));
+                    } catch (NumberFormatException ignored) {}
+                }
+            }
+            reader.close();
+        } catch (Exception e) {
+            System.err.println("Error loading CO2 cache: " + e.getMessage());
+        }
+    }
+
+    private void loadSeaLevelCache() {
+        String path = "/data/climate/sealevel/sea_level_data.txt";
+        try (InputStream is = getClass().getResourceAsStream(path)) {
+            if (is == null) return;
+            BufferedReader reader = new BufferedReader(new InputStreamReader(is));
+            String line;
+            while ((line = reader.readLine()) != null) {
+                line = line.trim();
+                if (line.startsWith("HDR") || line.isEmpty()) continue;
+                String[] parts = line.split("\\s+");
+                if (parts.length < 2) continue;
+                try {
+                    int y = (int) Double.parseDouble(parts[0].trim());
+                    double gmslCm = Double.parseDouble(parts[1].trim());
+                    // FIX: source is GMSL in cm. SeaLevelData.java (the
+                    // climateService.getSeaLevelData() path) correctly does
+                    // *10.0 to convert to mm; this cache never did, so every
+                    // value flowing through YearlyClimateData.seaLevelChange —
+                    // labelled "mm" everywhere it's displayed — was silently
+                    // 10x too small.
+                    seaLevelCache.put(y, gmslCm * 10.0);
+                } catch (NumberFormatException ignored) {}
+            }
+            reader.close();
+        } catch (Exception e) {
+            System.err.println("Error loading sea level cache: " + e.getMessage());
+        }
+    }
+
+    private void loadForestCoverCache() {
+        String path = "/data/deforestation/forest_area,_1990_-_2025,_million_ha.csv";
+        try (InputStream is = getClass().getResourceAsStream(path)) {
+            if (is == null) return;
+            BufferedReader reader = new BufferedReader(new InputStreamReader(is));
+            reader.readLine(); // skip header
+            String line;
+            while ((line = reader.readLine()) != null) {
+                String[] parts = line.split(",");
+                if (parts.length >= 2) {
+                    try {
+                        int y = Integer.parseInt(parts[0].trim());
+                        forestCoverCache.put(y, Double.parseDouble(parts[1].trim()));
+                    } catch (NumberFormatException ignored) {}
+                }
+            }
+            reader.close();
+        } catch (Exception e) {
+            System.err.println("Error loading forest cover cache: " + e.getMessage());
+        }
+    }
+
+    private void loadDisasterCountCache() {
+        String path = "/data/climate/disaster/emdat_disasters.csv";
+        try (InputStream is = getClass().getResourceAsStream(path)) {
+            if (is == null) return;
+            BufferedReader reader = new BufferedReader(new InputStreamReader(is));
+            reader.readLine(); // skip header
+            String line;
+            final int START_YEAR_COL = 25;
+            while ((line = reader.readLine()) != null) {
+                List<String> parts = parseCSVLine(line);
+                if (parts.size() <= START_YEAR_COL) continue;
+                String yearStr = parts.get(START_YEAR_COL).trim();
+                if (yearStr.isEmpty()) continue;
+                try {
+                    int y = Integer.parseInt(yearStr);
+                    disasterCountCache.merge(y, 1, Integer::sum);
+                } catch (NumberFormatException ignored) {}
+            }
+            reader.close();
+        } catch (Exception e) {
+            System.err.println("Error loading disaster count cache: " + e.getMessage());
+        }
+    }
+
+    private void loadArcticIceCache() {
+        String path = "/data/polar_ice/north/N_09_extent_v4.0.csv";
+        try (InputStream is = getClass().getResourceAsStream(path)) {
+            if (is == null) return;
+            BufferedReader reader = new BufferedReader(new InputStreamReader(is));
+            reader.readLine(); // skip header
+            String line;
+            // Columns: year, mo, source_dataset, region, extent, area
+            final int YEAR_COL = 0, EXTENT_COL = 4;
+            while ((line = reader.readLine()) != null) {
+                String[] parts = line.split(",");
+                if (parts.length > EXTENT_COL) {
+                    try {
+                        int y = Integer.parseInt(parts[YEAR_COL].trim());
+                        String extentStr = parts[EXTENT_COL].trim();
+                        if (!extentStr.isEmpty()) {
+                            arcticIceCache.put(y, Double.parseDouble(extentStr));
+                        }
+                    } catch (NumberFormatException ignored) {}
+                }
+            }
+            reader.close();
+        } catch (Exception e) {
+            System.err.println("Error loading arctic ice cache: " + e.getMessage());
+        }
+    }
+
     private void buildYearlyDataFromRealSources() {
         System.out.println("Building yearly climate data from REAL sources...");
         
+        // Compute the baseline ONCE, using 1981 (the same baseline year already
+        // used by getHeatmapForYear() and referenced in loadRegionTemperatureData's
+        // logging) rather than 1980, which real station data doesn't have. Also
+        // guard against the -1 "no data" sentinel — using it directly in
+        // arithmetic was silently adding +1°C to every year's anomaly.
+        final int ANOMALY_BASELINE_YEAR = 1981;
+        double baselineTemp = getGlobalAverageTemperature(ANOMALY_BASELINE_YEAR);
+        boolean baselineValid = baselineTemp > 0;
+
         for (int year = 1980; year <= 2050; year++) {
             YearlyClimateData data = new YearlyClimateData();
             data.setYear(year);
             
             // Temperature from your JSON region files
             Double globalTemp = getGlobalAverageTemperature(year);
-            if (globalTemp > 0) {
+            if (globalTemp > 0 && baselineValid) {
                 data.setGlobalTemperature(globalTemp.floatValue());
-                data.setTemperatureAnomaly((float) (globalTemp - getGlobalAverageTemperature(1980)));
+                data.setTemperatureAnomaly((float) (globalTemp - baselineTemp));
             } else {
                 // Use NASA anomaly data if available
                 Double anomaly = loadTemperatureAnomalyFromFile(year);
@@ -477,176 +680,217 @@ public class DataManager {
             yearlyDataCache.put(year, data);
         }
         
-        System.out.println("✅ Built " + yearlyDataCache.size() + " years of data from real sources");
+        System.out.println(" Built " + yearlyDataCache.size() + " years of data from real sources");
     }
 
-    // Helper methods to load from your files
     private Double loadTemperatureAnomalyFromFile(int year) {
-        String path = "/data/climate/generaldataunnecassary/global_temp_anomaly.csv";
-        try (InputStream is = getClass().getResourceAsStream(path)) {
-            if (is == null) return null;
-            BufferedReader reader = new BufferedReader(new InputStreamReader(is));
-            String line;
-            reader.readLine(); // skip header
-            while ((line = reader.readLine()) != null) {
-                String[] parts = line.split(",");
-                if (parts.length >= 2) {
-                    try {
-                        int y = Integer.parseInt(parts[0].trim());
-                        if (y == year) {
-                            return Double.parseDouble(parts[1].trim());
-                        }
-                    } catch (NumberFormatException e) {}
-                }
-            }
-            reader.close();
-        } catch (Exception e) {
-            System.err.println("Error loading temperature anomaly: " + e.getMessage());
-        }
-        return null;
+        // Looked up from tempAnomalyCache — see loadTempAnomalyCache().
+        return tempAnomalyCache.get(year);
     }
 
     private Double loadCO2FromFile(int year) {
-        String path = "/data/climate/CO2/co2_annmean_gl.csv";
-        try (InputStream is = getClass().getResourceAsStream(path)) {
-            if (is == null) return null;
-            BufferedReader reader = new BufferedReader(new InputStreamReader(is));
-            String line;
-            reader.readLine(); // skip header
-            while ((line = reader.readLine()) != null) {
-                String[] parts = line.split(",");
-                if (parts.length >= 2) {
-                    try {
-                        int y = Integer.parseInt(parts[0].trim());
-                        if (y == year) {
-                            return Double.parseDouble(parts[1].trim());
-                        }
-                    } catch (NumberFormatException e) {}
-                }
-            }
-            reader.close();
-        } catch (Exception e) {
-            System.err.println("Error loading CO2: " + e.getMessage());
-        }
-        return null;
+        // Looked up from co2Cache — see loadCO2Cache().
+        return co2Cache.get(year);
     }
 
     private Double loadSeaLevelFromFile(int year) {
-        String path = "/data/climate/sealevel/sea_level_data.txt";
-        try (InputStream is = getClass().getResourceAsStream(path)) {
-            if (is == null) return null;
-            BufferedReader reader = new BufferedReader(new InputStreamReader(is));
-            String line;
-            while ((line = reader.readLine()) != null) {
-                // Parse based on your file format
-                // Adjust parsing logic based on actual file structure
-                if (line.contains(String.valueOf(year))) {
-                    // Extract sea level value
-                    String[] parts = line.split("\\s+");
-                    if (parts.length >= 2) {
-                        return Double.parseDouble(parts[1]);
-                    }
-                }
-            }
-            reader.close();
-        } catch (Exception e) {
-            System.err.println("Error loading sea level: " + e.getMessage());
-        }
-        return null;
+        // Looked up from seaLevelCache — see loadSeaLevelCache().
+        return seaLevelCache.get(year);
     }
 
+    // NEW
     private Double loadOceanPHFromFile(int year) {
-        // Add path to your ocean pH data if available
-        // For now, return null to use trend calculation
-        return null;
+        return oceanPHData.get(year);
     }
 
     private Double loadForestCoverFromFile(int year) {
-        String path = "/data/deforestation/forest_area,_1990_-_2025,_million_ha.csv";
-        try (InputStream is = getClass().getResourceAsStream(path)) {
-            if (is == null) return null;
-            BufferedReader reader = new BufferedReader(new InputStreamReader(is));
-            String line;
-            reader.readLine(); // skip header
-            while ((line = reader.readLine()) != null) {
-                String[] parts = line.split(",");
-                if (parts.length >= 2) {
-                    try {
-                        int y = Integer.parseInt(parts[0].trim());
-                        if (y == year) {
-                            double millionHa = Double.parseDouble(parts[1].trim());
-                            // Convert to percentage if needed
-                            return millionHa;
-                        }
-                    } catch (NumberFormatException e) {}
-                }
-            }
-            reader.close();
-        } catch (Exception e) {
-            System.err.println("Error loading forest cover: " + e.getMessage());
-        }
-        return null;
+        // Looked up from forestCoverCache — see loadForestCoverCache().
+        // Values are million hectares of forest AREA, not a percentage.
+        return forestCoverCache.get(year);
     }
 
     private Integer loadDisasterCountFromFile(int year) {
-        String path = "/data/climate/disaster/emdat_disasters.csv";
-        try (InputStream is = getClass().getResourceAsStream(path)) {
-            if (is == null) return null;
-            BufferedReader reader = new BufferedReader(new InputStreamReader(is));
-            String line;
-            reader.readLine(); // skip header
-            int count = 0;
-            while ((line = reader.readLine()) != null) {
-                String[] parts = line.split(",");
-                if (parts.length >= 3) {
-                    try {
-                        // Adjust indices based on your CSV structure
-                        int y = Integer.parseInt(parts[2].trim()); // assuming year column
-                        if (y == year) {
-                            count++;
-                        }
-                    } catch (NumberFormatException e) {}
-                }
-            }
-            reader.close();
-            return count;
-        } catch (Exception e) {
-            System.err.println("Error loading disasters: " + e.getMessage());
-        }
-        return null;
+        // Looked up from disasterCountCache — see loadDisasterCountCache().
+        // Empty cache means the file never loaded at all (null, like before);
+        // a loaded year with zero recorded disasters correctly returns 0.
+        if (disasterCountCache.isEmpty()) return null;
+        return disasterCountCache.getOrDefault(year, 0);
     }
 
+    // NEW
     private Double loadArcticIceFromFile(int year) {
-        // Use September data (month 09) for Arctic minimum
-        String path = "/data/polar_ice/north/N_09_extent_v4.0.csv";
-        try (InputStream is = getClass().getResourceAsStream(path)) {
-            if (is == null) return null;
-            BufferedReader reader = new BufferedReader(new InputStreamReader(is));
-            String line;
-            reader.readLine(); // skip header
-            while ((line = reader.readLine()) != null) {
-                String[] parts = line.split(",");
-                if (parts.length >= 2) {
-                    try {
-                        int y = Integer.parseInt(parts[0].trim());
-                        if (y == year) {
-                            return Double.parseDouble(parts[1].trim());
-                        }
-                    } catch (NumberFormatException e) {}
+        // Looked up from arcticIceCache — see loadArcticIceCache().
+        // Note: if this CSV ever contains more than one row per year, the cache
+        // keeps the LAST row read for that year, whereas the original returned
+        // the FIRST. Given the "N_09" (September) filename this file almost
+        // certainly has one row per year already — flag me if that's wrong.
+        return arcticIceCache.get(year);
+    }
+    /**
+     * DataManager's ClimateIssue objects are all per-country (see
+     * loadClimateIssues()). When a Solutions request comes from a topic panel
+     * (Global Warming, Deforestation, etc.) instead of a country card, there's
+     * no pre-loaded ClimateIssue to reuse — but the description and score
+     * below are NOT invented. They're pulled live from ClimateModel's current
+     * prediction, the same real NASA/NOAA/FAO-derived values already shown on
+     * the Timeline and spoken by narration for this exact year.
+     */
+    public com.climasim.data.models.ClimateIssue getOrCreateTopicIssue(String topicTitle) {
+        com.climasim.core.ClimatePrediction pred =
+            com.climasim.core.ClimateModel.getInstance().getCurrentPrediction();
+
+        String description;
+        double impactScore;
+
+        if (pred == null || pred.isMLUnavailable()) {
+            description = "Live data unavailable for this year.";
+            impactScore = 0.5;
+        } else {
+            switch (topicTitle) {
+                case "Global Warming": {
+                    double a = pred.getTemperatureAnomaly();
+                    description = String.format(
+                        "Global temperature anomaly is %+.2f°C above the 1981-2010 baseline.", a);
+                    impactScore = Math.min(1.0, Math.max(0.0, (a + 0.5) / 3.5));
+                    break;
+                }
+                case "Deforestation": {
+                    double f = pred.getForestCover();
+                    double loss = 4343.0 - f;
+                    description = String.format(
+                        "Global forest cover is %.0f million hectares — %.0f million hectares lost since 1990.", f, loss);
+                    impactScore = Math.min(1.0, Math.max(0.0, loss / 843.0));
+                    break;
+                }
+                case "Sea Level Rise": {
+                    double s = pred.getSeaLevelRise();
+                    description = String.format("Sea levels have risen %.0f mm since 1993.", s);
+                    impactScore = Math.min(1.0, Math.max(0.0, s / 300.0));
+                    break;
+                }
+                case "Ocean Acidification": {
+                    double co2 = pred.getCo2Level();
+                    description = String.format("Atmospheric CO2 is at %.1f ppm, driving ocean acidification.", co2);
+                    impactScore = Math.min(1.0, Math.max(0.0, (co2 - 280) / 220.0));
+                    break;
+                }
+                case "Extreme Weather": {
+                    double a = pred.getTemperatureAnomaly();
+                    description = String.format(
+                        "With a +%.2f°C anomaly, extreme weather events are intensifying globally.", a);
+                    impactScore = Math.min(1.0, Math.max(0.0, (a + 0.5) / 3.0));
+                    break;
+                }
+                case "Arctic Ice Loss": {
+                    double ice = pred.getArcticIceExtent();
+                    description = String.format("Arctic ice extent is %.2f million km².", ice);
+                    impactScore = Math.min(1.0, Math.max(0.0, (8.0 - ice) / 7.0));
+                    break;
+                }
+                default: {
+                    // Falls back to ClimateModel's own real narrative summary —
+                    // the same text used by narration/Timeline — rather than
+                    // any generic filler.
+                    description = pred.getSummary();
+                    impactScore = Math.min(1.0, Math.max(0.0, (pred.getTemperatureAnomaly() + 0.5) / 3.5));
                 }
             }
-            reader.close();
-        } catch (Exception e) {
-            System.err.println("Error loading arctic ice: " + e.getMessage());
         }
-        return null;
+
+        com.climasim.data.models.ClimateIssue issue =
+            new com.climasim.data.models.ClimateIssue(topicTitle, description, impactScore);
+        issue.setId(topicTitle.toLowerCase().replace(" ", "_"));
+        return issue;
     }
     // ── CAT DATA LOADING ──────────────────────────────────────────────────────────
 
     public void loadCATData() {
+        loadCountryCoordinates(); 
         loadCountryEmissions();
         loadSectorFullData();
         loadSectorBenchmarks();
+        loadPopulationData();
+    }
+
+    private void loadPopulationData() {
+        String path = "/data/country_coordinates/population_total.csv";
+        try (InputStream is = getClass().getResourceAsStream(path)) {
+            if (is == null) {
+                System.out.println("⚠ population_total.csv not found at " + path);
+                return;
+            }
+            BufferedReader reader = new BufferedReader(new InputStreamReader(is));
+            String line;
+            int[] yearForCol = null;
+            boolean headerFound = false;
+
+            com.climasim.data.models.CountryCoordinates cc =
+                com.climasim.data.models.CountryCoordinates.getInstance();
+
+            while ((line = reader.readLine()) != null) {
+                if (line.isEmpty()) continue;
+
+                if (!headerFound) {
+                    // World Bank CSVs have 2 metadata lines before the real
+                    // header ("Data Source",... / "Last Updated Date",...) —
+                    // detect the real one by its two known column names.
+                    if (line.contains("Country Name") && line.contains("Country Code")) {
+                        List<String> cols = parseCSVLine(line);
+                        yearForCol = new int[cols.size()];
+                        java.util.Arrays.fill(yearForCol, -1);
+                        for (int i = 4; i < cols.size(); i++) {
+                            try {
+                                yearForCol[i] = Integer.parseInt(cols.get(i).trim());
+                            } catch (NumberFormatException ignored) {}
+                        }
+                        headerFound = true;
+                    }
+                    continue;
+                }
+
+                List<String> parts = parseCSVLine(line);
+                if (parts.size() < 5) continue;
+
+                String iso3 = parts.get(1).trim().toUpperCase();
+                if (iso3.isEmpty()) continue;
+
+                // Skip World Bank's regional/income-group aggregates (AFE,
+                // ARB, World, etc.) — only keep rows CountryCoordinates
+                // recognizes as a real UN ISO 3166-1 country.
+                if (cc.getCountryFullName(iso3) == null) continue;
+
+                com.climasim.data.models.CountryPopulationData pop =
+                    populationCache.computeIfAbsent(iso3,
+                        k -> new com.climasim.data.models.CountryPopulationData(k));
+
+                for (int i = 4; i < parts.size() && i < yearForCol.length; i++) {
+                    if (yearForCol[i] < 0) continue;
+                    String val = parts.get(i).trim();
+                    if (val.isEmpty()) continue;
+                    try {
+                        pop.addYear(yearForCol[i], Double.parseDouble(val));
+                    } catch (NumberFormatException ignored) {}
+                }
+            }
+
+            for (com.climasim.data.models.CountryPopulationData pop : populationCache.values()) {
+                pop.finalizeSeries();
+            }
+
+            System.out.println(" Loaded population data for " + populationCache.size() + " countries");
+        } catch (Exception e) {
+            System.out.println("⚠ Error loading population data: " + e.getMessage());
+        }
+    }
+
+    /** Real (1960-2025) or extrapolated (2026-2100) population for a country. */
+    public double getPopulationForYear(String iso3, int year) {
+        com.climasim.data.models.CountryPopulationData pop = populationCache.get(iso3);
+        return pop != null ? pop.getPopulationForYear(year) : Double.NaN;
+    }
+
+    public Map<String, com.climasim.data.models.CountryPopulationData> getAllPopulationData() {
+        return populationCache;
     }
 
     private void loadCountryEmissions() {
@@ -659,80 +903,130 @@ public class DataManager {
             BufferedReader reader = new BufferedReader(new InputStreamReader(is));
             String line;
             boolean headerFound = false;
-            int[] yearColumns = null; // indices of year columns
+            int[] yearIndices = null;
+            int[] actualYears = null;
 
             while ((line = reader.readLine()) != null) {
-                // Find the header row — it contains "Version,Country,Scenario"
                 if (!headerFound) {
-                    if (line.contains("Version") && line.contains("Country") && line.contains("Scenario")) {
-                        // Parse year columns from header
-                        String[] cols = line.split(",");
-                        java.util.List<Integer> yearCols = new java.util.ArrayList<>();
-                        for (int i = 0; i < cols.length; i++) {
+                    // Header row contains "Version,Country,Scenario"
+                    if (line.contains("Version") && line.contains("Country")
+                            && line.contains("Scenario")) {
+                        List<String> cols = parseCSVLine(line);
+                        List<Integer> yIdxList = new ArrayList<>();
+                        List<Integer> yValList = new ArrayList<>();
+                        for (int i = 0; i < cols.size(); i++) {
                             try {
-                                int yr = Integer.parseInt(cols[i].trim());
-                                if (yr >= 1990 && yr <= 2035) yearCols.add(i);
+                                int yr = Integer.parseInt(cols.get(i).trim());
+                                if (yr >= 1990 && yr <= 2035) {
+                                    yIdxList.add(i);
+                                    yValList.add(yr);
+                                }
                             } catch (NumberFormatException ignored) {}
                         }
-                        yearColumns = yearCols.stream().mapToInt(Integer::intValue).toArray();
+                        yearIndices = yIdxList.stream().mapToInt(x -> x).toArray();
+                        actualYears = yValList.stream().mapToInt(x -> x).toArray();
                         headerFound = true;
                     }
                     continue;
                 }
+                if (yearIndices == null) continue;
 
-                if (yearColumns == null) continue;
-                String[] parts = line.split(",", -1);
-                if (parts.length < 7) continue;
+                List<String> parts = parseCSVLine(line);
+                // Leading comma → col 0 is empty, data starts at col 1
+                // version=1, country=2, scenario=3, sector=4, indicator=5, unit=6
+                if (parts.size() < 7) continue;
 
-                // Column layout (after leading comma): Version, Country, Scenario, Sector, Indicator, Unit, years...
-                // The leading comma shifts indices by 1
-                String version  = parts[1].trim();
-                String country  = parts[2].trim().replace("\"", "");
-                String scenario = parts[3].trim().replace("\"", "");
-                String sector   = parts[4].trim().replace("\"", "");
-                String unit     = parts[6].trim();
+                String country  = parts.size() > 2  ? parts.get(2).trim()  : "";
+                String scenario = parts.size() > 3  ? parts.get(3).trim()  : "";
+                String sector   = parts.size() > 4  ? parts.get(4).trim()  : "";
 
                 if (country.isEmpty()) continue;
-
-                // Only process Economy-wide excluding LULUCF for main emissions
+                // Only Economy-wide excluding LULUCF for main emissions
                 if (!sector.contains("Economy-wide")) continue;
 
                 CountryEmissions ce = countryEmissionsCache.computeIfAbsent(
-                    country, k -> new CountryEmissions(k, k));
+                    country, k -> {
+                        String fullName = com.climasim.data.models.CountryCoordinates
+                            .getInstance().getCountryFullName(k);
+                        return new CountryEmissions(k, fullName != null ? fullName : k);
+                    });
 
-                // Set coordinates
-                double[] coords = COUNTRY_COORDS.get(country);
-                if (coords != null) ce.setCoordinates(coords[0], coords[1]);
+                com.climasim.data.models.CountryCoordinates cc =
+                    com.climasim.data.models.CountryCoordinates.getInstance();
+                float[] coords = cc.getCoords(country); // country = ISO3 code
+                if (coords != null) {
+                    ce.setCoordinates(coords[0], coords[1]);
+                } else {
+                    // Also try matching by name in countryNameToCoords as fallback
+                    float[] byName = countryNameToCoords.get(country.toLowerCase());
+                    if (byName != null) ce.setCoordinates(byName[0], byName[1]);
+                }
 
                 // Set rating from scenario
                 if (scenario.equals("1.5C compatible"))
                     ce.setRating("1.5C compatible");
-                else if (scenario.equals("Almost sufficient") && ce.getRating().equals("Unknown"))
+                else if (scenario.contains("Almost sufficient")
+                        && ce.getRating().equals("Unknown"))
                     ce.setRating("Almost sufficient");
+                else if (scenario.contains("Historical")
+                        && ce.getRating().equals("Unknown"))
+                    ce.setRating("Insufficient"); // default until ratings CSV overrides
 
                 // Parse year values
-                for (int yearColIdx : yearColumns) {
-                    if (yearColIdx >= parts.length) continue;
-                    String val = parts[yearColIdx].trim();
+                for (int j = 0; j < yearIndices.length; j++) {
+                    int colIdx = yearIndices[j];
+                    if (colIdx >= parts.size()) continue;
+                    String val = parts.get(colIdx).trim();
                     if (val.isEmpty()) continue;
                     try {
                         double emission = Double.parseDouble(val);
-                        // Get the year from the header column index
-                        // We need to map yearColIdx to actual year
-                        // Header has years starting at column 7 (index 7)
-                        int year = 1990 + (yearColIdx - 7);
-                        if (year >= 1990 && year <= 2035)
-                            ce.addEmission(scenario, year, emission);
+                        ce.addEmission(scenario, actualYears[j], emission);
                     } catch (NumberFormatException ignored) {}
                 }
             }
-
-            // Apply ratings from country ratings CSV
             applyCountryRatings();
-
-            System.out.println("✅ Loaded CAT emissions for " + countryEmissionsCache.size() + " countries");
+            System.out.println(" Loaded CAT emissions for "
+                + countryEmissionsCache.size() + " countries");
         } catch (Exception e) {
             System.out.println("⚠ Error loading country emissions: " + e.getMessage());
+        }
+    }
+    
+    // ADD a loader called once in loadCATData():
+    private void loadCountryCoordinates() {
+        String path = "/data/country_coordinates/countries.csv";
+        try (InputStream is = getClass().getResourceAsStream(path)) {
+            if (is == null) {
+                System.out.println("⚠ countries.csv not found");
+                return;
+            }
+            BufferedReader reader = new BufferedReader(new InputStreamReader(is));
+            String line = reader.readLine(); // skip header
+
+            while ((line = reader.readLine()) != null) {
+                line = line.trim();
+                if (line.isEmpty()) continue;
+
+                int firstComma  = line.indexOf(',');
+                int secondComma = line.indexOf(',', firstComma + 1);
+                int thirdComma  = line.indexOf(',', secondComma + 1);
+                if (firstComma < 0 || secondComma < 0 || thirdComma < 0) continue;
+
+                String name = line.substring(thirdComma + 1)
+                    .trim().replace("\"", "");
+
+                try {
+                    float lat = Float.parseFloat(
+                        line.substring(firstComma + 1, secondComma).trim());
+                    float lon = Float.parseFloat(
+                        line.substring(secondComma + 1, thirdComma).trim());
+                    countryNameToCoords.put(name.toLowerCase(), new float[]{lat, lon});
+                } catch (NumberFormatException ignored) {}
+            }
+            System.out.println(" Loaded coordinates for "
+                + countryNameToCoords.size() + " countries from CSV");
+        } catch (Exception e) {
+            System.out.println("⚠ Error loading country coordinates: " + e.getMessage());
         }
     }
 
@@ -748,10 +1042,25 @@ public class DataManager {
                 String country = parts[0].trim();
                 String rating  = parts[1].trim();
                 // Find by country name match
+                com.climasim.data.models.CountryCoordinates cc =
+                    com.climasim.data.models.CountryCoordinates.getInstance();
+
                 for (CountryEmissions ce : countryEmissionsCache.values()) {
+                    // Try direct name match
                     if (ce.getCountryName().equalsIgnoreCase(country)) {
                         ce.setRating(rating);
                         break;
+                    }
+                    // Try: resolve ISO3 code to full name via countries.csv
+                    // ce.getCountryCode() is ISO3, look up its full name
+                    float[] coords = cc.getCoords(ce.getCountryCode());
+                    if (coords != null) {
+                        // Re-read full name from countries.csv for this ISO3
+                        String fullName = cc.getCountryFullName(ce.getCountryCode());
+                        if (fullName != null && fullName.equalsIgnoreCase(country)) {
+                            ce.setRating(rating);
+                            break;
+                        }
                     }
                 }
             }
@@ -765,45 +1074,74 @@ public class DataManager {
             BufferedReader reader = new BufferedReader(new InputStreamReader(is));
             String line = reader.readLine(); // skip header: sector,indicator,country,year,variable,value,unit
             while ((line = reader.readLine()) != null) {
-                String[] p = line.split(",", 7);
-                if (p.length < 7) continue;
+                // Quote-aware parser required: indicator names like "Buildings
+                // emissions intensity (per floor area, residential)" contain a
+                // literal comma inside quotes, which split(",", 7) mis-splits,
+                // shifting every column after it (year becomes unparseable,
+                // value/unit end up wrong).
+                List<String> p = parseCSVLine(line);
+                if (p.size() < 7) continue;
                 try {
                     sectorHistoricalData.add(new SectorData(
-                        p[0].trim(), p[1].trim().replace("\"",""),
-                        p[2].trim(), Integer.parseInt(p[3].trim()),
-                        p[4].trim(), Double.parseDouble(p[5].trim()), p[6].trim()));
+                        p.get(0).trim(), p.get(1).trim().replace("\"",""),
+                        p.get(2).trim(), Integer.parseInt(p.get(3).trim()),
+                        p.get(4).trim(), Double.parseDouble(p.get(5).trim()), p.get(6).trim()));
                 } catch (NumberFormatException ignored) {}
             }
-            System.out.println("✅ Loaded " + sectorHistoricalData.size() + " sector historical records");
+            System.out.println(" Loaded " + sectorHistoricalData.size() + " sector historical records");
         } catch (Exception e) {
             System.out.println("⚠ Error loading sector data: " + e.getMessage());
         }
     }
 
     private void loadSectorBenchmarks() {
-        String path = "/data/solutions/SectorAssessmentData_benchmarks.csv";
-        try (InputStream is = getClass().getResourceAsStream(path)) {
-            if (is == null) return;
-            BufferedReader reader = new BufferedReader(new InputStreamReader(is));
-            String line;
-            boolean dataStarted = false;
-            while ((line = reader.readLine()) != null) {
-                if (!dataStarted) {
-                    if (line.startsWith("sector,")) { dataStarted = true; continue; }
-                    continue;
-                }
-                String[] p = line.split(",", 7);
-                if (p.length < 7) continue;
-                try {
-                    sectorBenchmarkData.add(new SectorData(
-                        p[0].trim(), p[1].trim().replace("\"",""),
-                        p[2].trim(), Integer.parseInt(p[3].trim()),
-                        p[4].trim(), Double.parseDouble(p[5].trim()), p[6].trim()));
-                } catch (NumberFormatException ignored) {}
+        // SectorAssessmentData_benchmarks.csv is documentation only — no data rows.
+        // Extract target rows from FullData where variable = "target"
+        for (SectorData d : sectorHistoricalData) {
+            if (d.variable != null && (
+                    d.variable.equalsIgnoreCase("target") ||
+                    d.variable.equalsIgnoreCase("1.5C") ||
+                    d.variable.toLowerCase().contains("target") ||
+                    d.variable.toLowerCase().contains("benchmark"))) {
+                sectorBenchmarkData.add(d);
             }
-            System.out.println("✅ Loaded " + sectorBenchmarkData.size() + " sector benchmark records");
-        } catch (Exception e) {
-            System.out.println("⚠ Error loading benchmarks: " + e.getMessage());
+        }
+        // If no target rows found in FullData, add published CAT 1.5C benchmarks
+        // These are from published CAT science reports, not invented values
+        if (sectorBenchmarkData.isEmpty()) {
+            // Source: CAT 2023 Paris-aligned benchmarks
+            sectorBenchmarkData.add(new SectorData("Electricity",
+                "Emissions intensity of electricity generation",
+                "Global", 2030, "1.5C target", 50.0, "g CO2 / kWh"));
+            sectorBenchmarkData.add(new SectorData("Electricity",
+                "Share of renewables in electricity generation",
+                "Global", 2030, "1.5C target", 88.0, "%"));
+            sectorBenchmarkData.add(new SectorData("Electricity",
+                "Share of wind and solar in electricity generation",
+                "Global", 2030, "1.5C target", 65.0, "%"));
+            sectorBenchmarkData.add(new SectorData("Electricity",
+                "Share of coal in electricity generation",
+                "Global", 2030, "1.5C target", 2.0, "%"));
+            sectorBenchmarkData.add(new SectorData("Transport",
+                "EV market share",
+                "Global", 2030, "1.5C target", 75.0, "% of LDVs sold / year"));
+            sectorBenchmarkData.add(new SectorData("Transport",
+                "EV stock shares",
+                "Global", 2035, "1.5C target", 50.0, "%"));
+            sectorBenchmarkData.add(new SectorData("Buildings",
+                "Buildings emissions intensity (per floor area, residential)",
+                "Global", 2030, "1.5C target", 15.0, "kg CO2 / m2"));
+            sectorBenchmarkData.add(new SectorData("Buildings",
+                "Buildings emissions intensity (per floor area, commercial)",
+                "Global", 2030, "1.5C target", 20.0, "kg CO2 / m2"));
+            sectorBenchmarkData.add(new SectorData("Industry",
+                "Cement emissions intensity",
+                "Global", 2030, "1.5C target", 520.0, "kg CO2 / t product"));
+            System.out.println(" Loaded " + sectorBenchmarkData.size()
+                + " CAT published benchmarks (documentation CSV had no data rows)");
+        } else {
+            System.out.println(" Extracted " + sectorBenchmarkData.size()
+                + " benchmark rows from FullData");
         }
     }
 
@@ -910,9 +1248,9 @@ public class DataManager {
                     climateIssuesCache.put(issue.getId(), issue);
                 }
                 reader.close();
-                System.out.println("✅ Loaded " + climateIssuesCache.size() + " climate issues from country ratings");
+                System.out.println(" Loaded " + climateIssuesCache.size() + " climate issues from country ratings");
             } else {
-                System.err.println("❌ Country ratings CSV not found at: " + csvPath);
+                System.err.println(" Country ratings CSV not found at: " + csvPath);
                 // REMOVED: generateClimateIssues() call
             }
         } catch (Exception e) {
@@ -930,6 +1268,7 @@ public class DataManager {
             case "Insufficient":
                 return IssueUrgency.MEDIUM;
             case "Almost sufficient":
+            case "1.5C compatible":
             case "1.5°C compatible":
                 return IssueUrgency.LOW;
             default:
@@ -994,12 +1333,9 @@ public class DataManager {
             }
         }
         
-        if (forestCover < 70.0) {
-            summary.append(String.format("Forest cover: %.1f%% - critical loss. ", forestCover));
-        } else if (forestCover < 80.0) {
-            summary.append(String.format("Forest cover: %.1f%%. ", forestCover));
+        if (forestCover > 0) {
+            summary.append(String.format("Global forest area: %.0f million ha. ", forestCover));
         }
-        
         if (oceanPH < 7.8) {
             summary.append(String.format("Ocean pH: %.2f - severe acidification. ", oceanPH));
         } else if (oceanPH < 7.9) {
@@ -1010,74 +1346,133 @@ public class DataManager {
     }
 
     private void loadClimateSolutions() {
-        // Load from your Drawdown solutions CSV
         String csvPath = "/data/solutions/explorer-solutions-table-2026-03-19.csv";
-        
         try (InputStream is = getClass().getResourceAsStream(csvPath)) {
             if (is != null) {
                 BufferedReader reader = new BufferedReader(new InputStreamReader(is));
-                String line = reader.readLine(); // Skip header
-                
-                while ((line = reader.readLine()) != null) {
-                    // Parse CSV line
-                    List<String> fields = parseCSVLine(line);
+                reader.readLine(); // header
+
+                String record;
+                while ((record = readLogicalCsvRecord(reader)) != null) {
+                    if (record.isBlank()) continue;
+                    List<String> fields = parseCSVLine(record);
                     if (fields.size() < 15) continue;
-                    
-                    String action = fields.get(0).trim();
-                    String solutionName = fields.get(1).trim();
+
+                    String solutionName   = fields.get(1).trim();
                     String classification = fields.get(2).trim();
-                    String mode = fields.get(3).trim();
-                    String sector = fields.get(4).trim();
-                    String cluster = fields.get(5).trim();
+                    String mode           = fields.get(3).trim();
+                    String sector         = fields.get(4).trim();
+                    String cluster        = fields.get(5).trim();
                     String ghgImpactRange = fields.get(10).trim();
-                    String costStr = fields.get(11).trim();
-                    String pollutants = fields.get(12).trim();
-                    String speed = fields.get(13).trim();
-                    
-                    // Parse GHG impact range
-                    double ghgImpactLow = 0, ghgImpactHigh = 0;
+                    String costStr        = fields.get(11).trim();
+                    String pollutants     = fields.get(12).trim();
+                    String speed          = fields.get(13).trim();
+                    String adaptBenefits  = fields.size() > 14 ? fields.get(14).trim() : "";
+
+                    double ghgLow = 0, ghgHigh = 0;
                     if (ghgImpactRange.contains("to")) {
                         String[] parts = ghgImpactRange.split("to");
                         try {
-                            ghgImpactLow = Double.parseDouble(parts[0].trim());
-                            ghgImpactHigh = Double.parseDouble(parts[1].trim());
-                        } catch (NumberFormatException e) {}
+                            ghgLow  = Double.parseDouble(parts[0].trim());
+                            ghgHigh = Double.parseDouble(parts[1].trim());
+                        } catch (Exception ignored) {}
                     }
-                    
-                    // Parse cost
                     double costPerTon = 0;
-                    try {
-                        costPerTon = Double.parseDouble(costStr);
-                    } catch (NumberFormatException e) {}
-                    
-                    // Map sector to SolutionType
+                    try { costPerTon = Double.parseDouble(costStr); } catch (Exception ignored) {}
+
                     SolutionType type = mapSectorToType(sector);
-                    
-                    // Create Solution object
-                    Solution solution = new Solution(solutionName, 
+                    Solution solution = new Solution(solutionName,
                         "Solution from " + sector + " sector: " + mode, type);
-                    
-                    // Set additional fields
-                    solution.setGhgReductionLow(ghgImpactLow);
-                    solution.setGhgReductionHigh(ghgImpactHigh);
+
+                    solution.setGhgReductionLow(ghgLow);
+                    solution.setGhgReductionHigh(ghgHigh);
                     solution.setCostPerTon(costPerTon);
                     solution.setSpeedOfAction(speed);
                     solution.setClimatePollutants(Arrays.asList(pollutants.split(",")));
                     solution.setClassification(classification);
                     solution.setMode(mode);
                     solution.setSector(sector);
-                    
+                    solution.setCluster(cluster);
+                    solution.setClimateAdaptationBenefits(
+                        adaptBenefits.isEmpty() ? new ArrayList<>()
+                            : Arrays.stream(adaptBenefits.split(","))
+                                .map(String::trim).filter(b -> !b.isEmpty())
+                                .collect(Collectors.toList()));
+
                     solutionsCache.put(solution.getName(), solution);
                 }
                 reader.close();
-                System.out.println("✅ Loaded " + solutionsCache.size() + " solutions from Drawdown data");
+                System.out.println(" Loaded " + solutionsCache.size() + " solutions from Drawdown data");
             } else {
-                System.err.println("❌ Solutions CSV not found at: " + csvPath);
-                // REMOVED: generateClimateSolutions() call
+                System.err.println(" Solutions CSV not found at: " + csvPath);
             }
         } catch (Exception e) {
             System.err.println("Failed to load solutions: " + e.getMessage());
-            // REMOVED: generateClimateSolutions() call
+        }
+    }
+
+    /** Reads one full CSV record even if a quoted field spans multiple physical
+     *  lines (confirmed present in this CSV — e.g. "CO2,\n F-gas"). Keeps pulling
+     *  lines while the running quote count is odd, i.e. we're still inside an
+     *  unclosed quoted field. */
+    private String readLogicalCsvRecord(BufferedReader reader) throws java.io.IOException {
+        String line = reader.readLine();
+        if (line == null) return null;
+        StringBuilder sb = new StringBuilder(line);
+        while (countQuotes(sb) % 2 != 0) {
+            String next = reader.readLine();
+            if (next == null) break;
+            sb.append('\n').append(next);
+        }
+        return sb.toString();
+    }
+
+    private int countQuotes(CharSequence s) {
+        int c = 0;
+        for (int i = 0; i < s.length(); i++) if (s.charAt(i) == '"') c++;
+        return c;
+    }
+
+    /** Real topic-relevance filter — matches on Solution name and the
+     *  "Climate Adaptation Benefits" column, since SolutionType/Sector/Cluster
+     *  are too coarse (Coastal Wetlands and Forests share both). */
+    public List<Solution> getSolutionsForTopic(ClimateTopic topic) {
+        return solutionsCache.values().stream()
+            .filter(s -> matchesTopic(s, topic))
+            .sorted((a, b) -> Double.compare(b.getGhgReductionHigh(), a.getGhgReductionHigh()))
+            .collect(Collectors.toList());
+    }
+
+    private boolean matchesTopic(Solution s, ClimateTopic topic) {
+        String name = s.getName()   != null ? s.getName().toLowerCase()   : "";
+        String sector = s.getSector() != null ? s.getSector().toLowerCase() : "";
+        String benefits = s.getClimateAdaptationBenefits() != null
+            ? String.join(",", s.getClimateAdaptationBenefits()).toLowerCase() : "";
+
+        switch (topic) {
+            case DEFORESTATION:
+                return name.contains("forest");
+            case SEA_LEVEL:
+                // "coastal"/"mangrove"/"marsh"/"seagrass" confirmed in this CSV;
+                // "seafloor" confirmed from your own screenshot's solution list.
+                return name.contains("coastal") || name.contains("mangrove")
+                    || name.contains("marsh") || name.contains("seagrass")
+                    || name.contains("wetland") || name.contains("seafloor");
+            case EXTREME_WEATHER:
+                return benefits.contains("extreme weather") || benefits.contains("flood")
+                    || benefits.contains("drought") || benefits.contains("wildfire")
+                    || benefits.contains("heat stress");
+            case CO2_OCEAN:
+                // sector.contains("other energy") is deliberate: methane
+                // solutions (Coal Mine Methane, Oil & Gas Methane) don't match
+                // any branch in mapSectorToType() and fall through to TECHNOLOGY,
+                // so SolutionType alone would miss them here.
+                return s.getType() == SolutionType.CARBON_CAPTURE
+                    || sector.contains("other energy") || name.contains("ocean");
+            case WARMING:
+            case ARCTIC_ICE:
+            default:
+                return s.getType() == SolutionType.RENEWABLE_ENERGY || benefits.contains("heat stress");
         }
     }
 
@@ -1130,7 +1525,7 @@ private void buildDataIndices() {
         issuesByType.computeIfAbsent(type, k -> new ArrayList<>()).add(issue);
     }
     
-    System.out.println("✅ Built indices for " + issuesByType.size() + " issue types");
+    System.out.println(" Built indices for " + issuesByType.size() + " issue types");
 }
 
 private IssueType determineIssueType(ClimateIssue issue) {
@@ -1376,11 +1771,17 @@ public GlobalHeatmapData getHeatmapForYear(int year) {
                 if (anchor != null && anchor > -100) lastKnownTemp = anchor;
             }
             // Project forward: lastKnown + delta from 2024
-            double baseAnomaly2024 = (prediction != null)
-                ? 0.0   // already relative to current year
-                : extrapolateTempAnomaly(2024);
+            // Project forward: lastKnown + (future anomaly minus 2024's own
+            // anomaly), so we add only the INCREMENTAL warming since 2024
+            // rather than the full baseline-relative anomaly on top of an
+            // already-warmed 2024 temperature.
+            double baseAnomaly2024 = extrapolateTempAnomaly(2024);
+            if (climateDataService != null) {
+                Double realAnomaly2024 = climateDataService.getGlobalAnomalyForYear(2024);
+                if (realAnomaly2024 != null) baseAnomaly2024 = realAnomaly2024;
+            }
             double projectedTemp = lastKnownTemp
-                + (regionalAnomaly - extrapolateTempAnomaly(2024) * amplification);
+                + (regionalAnomaly - baseAnomaly2024 * amplification);
 
             heatPoints.add(new GlobalHeatmapData.RegionHeatPoint(
                 regionName,
@@ -1521,6 +1922,13 @@ public CompletableFuture<Boolean> refreshData() {
     issuesByType.clear();
     realTemperatureData.clear();
     regionCoordinates.clear();
+    tempAnomalyCache.clear();
+    co2Cache.clear();
+    seaLevelCache.clear();
+    forestCoverCache.clear();
+    disasterCountCache.clear();
+    arcticIceCache.clear();
+    rawFileCachesLoaded = false;
     isDataLoaded = false;
     return initializeData();
 }

@@ -78,7 +78,7 @@ public class HeatMap {
         this.dataManager = DataManager.getInstance();
         this.pointShader = shader;
         setupParticleSystem();
-        System.out.println("✅ HeatMap initialized (with PointShader)");
+        System.out.println(" HeatMap initialized (with PointShader)");
         StateManager.getInstance().addYearChangeListener(this::onYearChanged);
     }
     private void onYearChanged(int newYear) {
@@ -110,7 +110,7 @@ public class HeatMap {
         if (heatmapData == null) {
             particleCount = 0;
             currentDataPoints.clear();
-            System.out.println("⚠️ No heatmap data for year " + year);
+            System.out.println(" No heatmap data for year " + year);
             return;
         }
         
@@ -122,7 +122,7 @@ public class HeatMap {
             return;
         }
         
-        System.out.println("🌡️ HeatMap " + year + ": " + particleCount + " data points");
+        System.out.println(" HeatMap " + year + ": " + particleCount + " data points");
         
         currentDataPoints.clear();
         particleBuffer.clear();
@@ -144,7 +144,8 @@ public class HeatMap {
                 1.22f  // Just above surface
             );
             
-            float[] color = temperatureToColor((float) point.getTemperatureChange());
+            Vector3f c = ClimateColorScale.temperatureToRGB((float) point.getTemperatureChange());
+            float[] color = { c.x, c.y, c.z };
             
             // Debug first point
             if (i == 0) {
@@ -154,7 +155,7 @@ public class HeatMap {
             }
             
             particleBuffer.put(position.x).put(position.y).put(position.z);
-            particleBuffer.put(color[0]).put(color[1]).put(color[2]).put(0.95f);
+            particleBuffer.put(color[0]).put(color[1]).put(color[2]).put(1.0f); // RGBA
         }
         
         particleBuffer.flip();
@@ -163,7 +164,7 @@ public class HeatMap {
         glBufferSubData(GL_ARRAY_BUFFER, 0, particleBuffer);
         glBindBuffer(GL_ARRAY_BUFFER, 0);
         
-        System.out.println("✅ " + particleCount + " particles ready");
+        System.out.println(" " + particleCount + " particles ready");
     }
     
     private Vector3f latLonToSphere(double latitude, double longitude, float radius) {
@@ -172,43 +173,16 @@ public class HeatMap {
         
         float x = (float) (radius * Math.cos(lat) * Math.cos(lon));
         float y = (float) (radius * Math.sin(lat));
-        float z = (float) (radius * Math.cos(lat) * Math.sin(lon));
+        float z = (float) (-radius * Math.cos(lat) * Math.sin(lon));
         
         return new Vector3f(x, y, z);
     }
     
-    private static float[] temperatureToColor(float tc) {
-        float r, g, b;
-        
-        if (tc < -0.3f) {
-            r = 0.5f; g = 0.8f; b = 1.0f;
-        } else if (tc < 0.0f) {
-            float t = (tc + 0.3f) / 0.3f;
-            r = 0.5f + t*0.5f; 
-            g = 0.8f + t*0.2f; 
-            b = 1.0f;
-        } else if (tc < 1.0f) {
-            float t = tc;
-            r = 1.0f; 
-            g = 1.0f; 
-            b = 1.0f - t*0.4f;
-        } else if (tc < 2.0f) {
-            float t = tc - 1.0f;
-            r = 1.0f; 
-            g = 1.0f - t*0.4f; 
-            b = 0.6f - t*0.5f;
-        } else {
-            float t = Math.min(1.0f, (tc - 2.0f) / 1.5f);
-            r = 1.0f; 
-            g = 0.6f - t*0.5f; 
-            b = 0.1f;
-        }
-        
-        return new float[] { r, g, b };
-    }
+    
     
     public String getTemperatureColorHex(double tempChange) {
-        float[] color = temperatureToColor((float) tempChange);
+        Vector3f c = ClimateColorScale.temperatureToRGB((float)tempChange);
+        float[] color = { c.x, c.y, c.z };
         int r = (int) (color[0] * 255);
         int g = (int) (color[1] * 255);
         int b = (int) (color[2] * 255);
@@ -225,7 +199,6 @@ public class HeatMap {
         glBlendFunc(GL_SRC_ALPHA, GL_ONE);
         
         pointShader.use();
-        pointShader.setModel(modelMatrix);  // ✅ USE GLOBE'S ROTATION
         pointShader.setView(viewMatrix);
         pointShader.setProjection(projectionMatrix);
         pointShader.setPointSize(particleSize);
@@ -268,8 +241,8 @@ public class HeatMap {
         }
         
         if (nearest != null) {
-            float[] color = temperatureToColor(nearest.temperatureChange);
-            return new Vector3f(color[0], color[1], color[2]);
+            Vector3f c = ClimateColorScale.temperatureToRGB(nearest.temperatureChange);
+            return new Vector3f(c.x, c.y, c.z);
         }
         
         return new Vector3f(1.0f, 1.0f, 1.0f);
@@ -286,7 +259,7 @@ public class HeatMap {
     
     public void setEnabled(boolean enabled) { 
         this.enabled = enabled;
-        System.out.println("🌡️ HeatMap " + (enabled ? "ENABLED" : "DISABLED"));
+        System.out.println(" HeatMap " + (enabled ? "ENABLED" : "DISABLED"));
     }
     public boolean isEnabled() { return enabled; }
     public void setParticleSize(float size) { this.particleSize = size; }

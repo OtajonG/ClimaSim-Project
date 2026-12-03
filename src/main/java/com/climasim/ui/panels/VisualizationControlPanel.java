@@ -43,7 +43,7 @@ public class VisualizationControlPanel {
 
     public VisualizationControlPanel(StateManager stateManager) {
         this.stateManager = stateManager;
-        System.out.println("✅ VisualizationControlPanel initialized");
+        System.out.println(" VisualizationControlPanel initialized");
     }
 
     /**
@@ -59,7 +59,7 @@ public class VisualizationControlPanel {
             flags |= imgui.flag.ImGuiWindowFlags.NoScrollbar;
         }
 
-        if (ImGui.begin("🌍 Visualization Controls", flags)) {
+        if (ImGui.begin(" Visualization Controls", flags)) {
 
             // === HEADER ===
             ImGui.textColored(0.4f, 0.8f, 1.0f, 1.0f, "Layer Management");
@@ -70,7 +70,7 @@ public class VisualizationControlPanel {
             // TEMPERATURE DATA SECTION
             // =================================================================
             ImGui.pushStyleColor(imgui.flag.ImGuiCol.Header, 0.8f, 0.2f, 0.2f, 0.8f);
-            if (ImGui.collapsingHeader("🔥 Temperature Data", imgui.flag.ImGuiTreeNodeFlags.DefaultOpen)) {
+            if (ImGui.collapsingHeader(" Temperature Data", imgui.flag.ImGuiTreeNodeFlags.DefaultOpen)) {
                 ImGui.indent(10.0f);
 
                 // --- Heat Map toggle ---
@@ -120,7 +120,7 @@ public class VisualizationControlPanel {
             // CELESTIAL OBJECTS SECTION
             // =================================================================
             ImGui.pushStyleColor(imgui.flag.ImGuiCol.Header, 0.9f, 0.7f, 0.2f, 0.8f);
-            if (ImGui.collapsingHeader("☀️ Celestial Objects")) {
+            if (ImGui.collapsingHeader(" Celestial Objects")) {
                 ImGui.indent(10.0f);
 
                 if (ImGui.checkbox("Show Sun, Moon & Stars", showCelestialObjects)) {
@@ -130,9 +130,9 @@ public class VisualizationControlPanel {
 
                 if (showCelestialObjects.get()) {
                     ImGui.spacing();
-                    ImGui.bulletText("☀️ Sun with glow effect");
-                    ImGui.bulletText("🌙 Moon with phase shading");
-                    ImGui.bulletText("⭐ 1500 background stars");
+                    ImGui.bulletText(" Sun with glow effect");
+                    ImGui.bulletText(" Moon with phase shading");
+                    ImGui.bulletText(" 1500 background stars");
                 }
 
                 ImGui.unindent(10.0f);
@@ -145,7 +145,7 @@ public class VisualizationControlPanel {
             // SATELLITE / AEROSPACE POLLUTION SECTION
             // =================================================================
             ImGui.pushStyleColor(imgui.flag.ImGuiCol.Header, 0.3f, 0.6f, 0.9f, 0.8f);
-            if (ImGui.collapsingHeader("🛰️ Aerospace Pollution")) {
+            if (ImGui.collapsingHeader(" Aerospace Pollution")) {
                 ImGui.indent(10.0f);
 
                 if (ImGui.checkbox("Show Satellites & Debris", showSatellites)) {
@@ -160,9 +160,9 @@ public class VisualizationControlPanel {
                     ImGui.sliderFloat("##satscale", satelliteScale.getData(), 0.5f, 2.0f, "%.1f");
 
                     ImGui.spacing();
-                    ImGui.bulletText("🛰️ 120 active satellites");
-                    ImGui.bulletText("💥 300 debris objects");
-                    ImGui.bulletText("📈 Count grows with year");
+                    ImGui.bulletText(" 120 active satellites");
+                    ImGui.bulletText(" 300 debris objects");
+                    ImGui.bulletText(" Count grows with year");
                 }
 
                 ImGui.unindent(10.0f);
@@ -219,7 +219,7 @@ public class VisualizationControlPanel {
                 panelAlpha = alphaArray[0];
             }
         }
-        ImGui.end(); // ✅ Always end the window
+        ImGui.end(); //  Always end the window
     }
 
     // === GETTERS ===

@@ -4,7 +4,7 @@ public class PolarIceCameraController {
     private Camera camera;
     private boolean isFlying = false;
     private float flyProgress = 0.0f;
-    private static final float FLY_DURATION = 3.0f;
+    private static final float FLY_DURATION = 2.0f;
     
     private float sourceDistance;
     private float sourceYaw;
@@ -14,14 +14,14 @@ public class PolarIceCameraController {
     private float targetYaw;
     private float targetPitch;
     
-    private static final float POLE_VIEW_DISTANCE = 3.5f;
+    private static final float POLE_VIEW_DISTANCE = 1.5f;
     
     public PolarIceCameraController(Camera camera) {
         this.camera = camera;
     }
     
     public void flyToNorthPole() {
-        System.out.println("📍 Flying to NORTH POLE...");
+        System.out.println(" Flying to NORTH POLE...");
         
         sourceDistance = camera.getDistance();
         sourceYaw = camera.getYaw();
@@ -39,7 +39,7 @@ public class PolarIceCameraController {
     }
     
     public void flyToSouthPole() {
-        System.out.println("📍 Flying to SOUTH POLE...");
+        System.out.println(" Flying to SOUTH POLE...");
         
         sourceDistance = camera.getDistance();
         sourceYaw = camera.getYaw();
@@ -65,7 +65,7 @@ public class PolarIceCameraController {
         if (flyProgress >= 1.0f) {
             flyProgress = 1.0f;
             isFlying = false;  // Stop flying
-            System.out.println("✅ Arrived at pole!");
+            System.out.println(" Arrived at pole!");
             return;  // ← EXIT HERE! Don't keep updating camera!
         }
         

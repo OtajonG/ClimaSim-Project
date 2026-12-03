@@ -19,10 +19,10 @@ public class DonationsPanel {
     public DonationsPanel() {
     }
 
-    // Class members to hold UI state
     private final ImString donationAmount = new ImString("5.00");
     private int selectedProjectIndex = 0;
     private float totalRaised = 125847.50f; // This can be a static or loaded value
+    private String lastAppliedDonationContext = null;
 
     public void render() {
         // FIX: Get singleton instances inside the render method.
@@ -40,11 +40,29 @@ public class DonationsPanel {
                     .collect(java.util.stream.Collectors.toList());
         }
 
+        // Arrived here from a location's "Support This Cause" button? —
+        // preselect the matching project type once, and show what's being
+        // supported. Only applies the FIRST time a given context is seen, so
+        // it doesn't fight with the person's own manual project pick.
+        String donationContext = stateManager.getSelectedDonationContext();
+        if (donationContext != null && !donationContext.equals(lastAppliedDonationContext)) {
+            lastAppliedDonationContext = donationContext;
+            var preferred = stateManager.getPreferredDonationType();
+            if (preferred != null) {
+                for (int i = 0; i < projects.size(); i++) {
+                    if (projects.get(i).getType() == preferred) { selectedProjectIndex = i; break; }
+                }
+            }
+        }
+
         ImGui.setNextWindowPos(ImGui.getMainViewport().getWorkSizeX() / 2f - 300, 40);
         ImGui.setNextWindowSize(600, 500);
 
-        if (ImGui.begin("💰 Support Climate Action", ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoResize)) {
+        if (ImGui.begin(" Support Climate Action", ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoResize)) {
             ImGui.text("Your small contribution can make a big difference for our planet.");
+            if (donationContext != null) {
+                ImGui.textColored(0.4f, 0.85f, 1.0f, 1.0f, "Supporting: " + donationContext);
+            }
             ImGui.textColored(0.4f, 1.0f, 0.4f, 1.0f,
                     "Total raised by ClimaSim users: RM" + String.format("%,.2f", totalRaised));
             ImGui.separator();
@@ -79,13 +97,17 @@ public class DonationsPanel {
             ImGui.separator();
 
             // Impact preview
+            // Impact preview
             try {
                 float amount = Float.parseFloat(donationAmount.get());
-                ImGui.text("Your Impact:");
-                // FIX: Dynamic impact text based on the selected project type.
-                if (selectedProjectIndex < projects.size()) {
-                    Solution selectedProject = projects.get(selectedProjectIndex);
-                    displayImpact(selectedProject, amount);
+                if (amount <= 0) {
+                    ImGui.textColored(1.0f, 0.4f, 0.4f, 1.0f, "Please enter an amount greater than RM 0.");
+                } else {
+                    ImGui.text("Your Impact:");
+                    if (selectedProjectIndex < projects.size()) {
+                        Solution selectedProject = projects.get(selectedProjectIndex);
+                        displayImpact(selectedProject, amount);
+                    }
                 }
             } catch (NumberFormatException e) {
                 ImGui.textColored(1.0f, 0.4f, 0.4f, 1.0f, "Please enter a valid amount.");
@@ -94,21 +116,24 @@ public class DonationsPanel {
             ImGui.spacing();
 
             // Donate button
-            if (ImGui.button("💝 Donate Now", -1, 40)) {
+            // Donate button
+            if (ImGui.button(" Donate Now", -1, 40)) {
                 try {
                     float amount = Float.parseFloat(donationAmount.get());
-                    totalRaised += amount;
-                    // In a real app, you would call a payment gateway here.
-                    if (selectedProjectIndex < projects.size()) {
-                        System.out.println("Donation of RM" + amount + " processed for "
-                                + projects.get(selectedProjectIndex).getName());
+                    if (amount <= 0) {
+                        ImGui.openPopup("Invalid Amount");
+                    } else {
+                        totalRaised += amount;
+                        if (selectedProjectIndex < projects.size()) {
+                            System.out.println("Donation of RM" + amount + " processed for "
+                                    + projects.get(selectedProjectIndex).getName());
+                        }
+                        ImGui.openPopup("Donation Success");
                     }
-                    ImGui.openPopup("Donation Success");
                 } catch (NumberFormatException e) {
                     ImGui.openPopup("Invalid Amount");
                 }
             }
-
             // Popups
             renderPopups();
         }
@@ -120,7 +145,7 @@ public class DonationsPanel {
         ImGui.setNextWindowSize(200, 60);
         if (ImGui.begin("Navigation##donations",
                 ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoBackground)) {
-            if (ImGui.button("← Back to Solutions", -1, 40)) {
+            if (ImGui.button("Back to Solutions", -1, 40)) {
                 stateManager.setState(AppState.SOLUTIONS_VIEW);
             }
         }
@@ -131,26 +156,26 @@ public class DonationsPanel {
     private void displayImpact(Solution project, float amount) {
         switch (project.getType()) {
             case REFORESTATION:
-                ImGui.text("• Plants " + String.format("%.0f", amount * 2) + " tree seedlings."); // RM 0.50 per tree
+                ImGui.text(" Plants " + String.format("%.0f", amount * 2) + " tree seedlings."); // RM 0.50 per tree
                 break;
             case CONSERVATION:
-                ImGui.text("• Removes " + String.format("%.1f", amount * 1.5) + " kg of ocean plastic.");
+                ImGui.text(" Removes " + String.format("%.1f", amount * 1.5) + " kg of ocean plastic.");
                 break;
             case RENEWABLE_ENERGY:
-                ImGui.text("• Contributes to " + String.format("%.2f", amount * 0.5)
+                ImGui.text(" Contributes to " + String.format("%.2f", amount * 0.5)
                         + " watts of new solar panel capacity.");
                 break;
             case CARBON_CAPTURE:
-                ImGui.text("• Removes " + String.format("%.1f", amount * 0.1) + " tons of CO2 from atmosphere.");
+                ImGui.text(" Removes " + String.format("%.1f", amount * 0.1) + " tons of CO2 from atmosphere.");
                 break;
             case TECHNOLOGY:
-                ImGui.text("• Funds " + String.format("%.1f", amount * 0.2) + " hours of green tech research.");
+                ImGui.text(" Funds " + String.format("%.1f", amount * 0.2) + " hours of green tech research.");
                 break;
             case EDUCATION:
-                ImGui.text("• Educates " + String.format("%.0f", amount * 5) + " people about climate change.");
+                ImGui.text(" Educates " + String.format("%.0f", amount * 5) + " people about climate change.");
                 break;
             default:
-                ImGui.text("• Supports critical research and advocacy.");
+                ImGui.text(" Supports critical research and advocacy.");
                 break;
         }
     }
@@ -158,7 +183,7 @@ public class DonationsPanel {
     // Helper method for popups
     private void renderPopups() {
         if (ImGui.beginPopupModal("Donation Success", ImGuiWindowFlags.AlwaysAutoResize)) {
-            ImGui.text("🎉 Thank you for your generous donation!");
+            ImGui.text(" Thank you for your generous donation!");
             ImGui.text("Your contribution will make a real difference.");
             ImGui.separator();
             if (ImGui.button("Close", 120, 0)) {
@@ -167,7 +192,7 @@ public class DonationsPanel {
             ImGui.endPopup();
         }
         if (ImGui.beginPopupModal("Invalid Amount", ImGuiWindowFlags.AlwaysAutoResize)) {
-            ImGui.text("❌ Please enter a valid donation amount.");
+            ImGui.text(" Please enter a valid donation amount.");
             if (ImGui.button("OK", 120, 0)) {
                 ImGui.closeCurrentPopup();
             }

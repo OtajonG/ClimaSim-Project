@@ -37,7 +37,7 @@ public class ClimateDataService {
     }
     
     private void loadAllData() {
-        System.out.println("🌍 Loading ALL REAL climate data...");
+        System.out.println(" Loading ALL REAL climate data...");
         
         // Load regional temperatures
         loadRegionalTemperatures();
@@ -57,7 +57,7 @@ public class ClimateDataService {
         // Load extreme weather data
         extremeWeatherData = new ExtremeWeatherData();
         
-        System.out.println("✅ Climate data loaded successfully");
+        System.out.println(" Climate data loaded successfully");
         System.out.println("   Temperature regions: " + regionalTemperatures.size());
         System.out.println("   Deforestation years: " + 
             (deforestationData != null ? deforestationData.getAvailableYears().size() : 0));
@@ -92,10 +92,10 @@ public class ClimateDataService {
                 TemperatureData data = loadTemperatureJSON(CLIMATE_REGIONS_PATH + filename, regionName);
                 if (data != null) {
                     regionalTemperatures.put(regionName, data);
-                    System.out.println("   ✓ Loaded: " + regionName + " (" + data.getAvailableYears().size() + " years)");
+                    System.out.println("    Loaded: " + regionName + " (" + data.getAvailableYears().size() + " years)");
                 }
             } catch (Exception e) {
-                System.err.println("   ⚠️  Failed to load " + filename + ": " + e.getMessage());
+                System.err.println("     Failed to load " + filename + ": " + e.getMessage());
             }
         }
     }
@@ -103,7 +103,7 @@ public class ClimateDataService {
     private TemperatureData loadTemperatureJSON(String resourcePath, String regionName) {
         InputStream is = getClass().getResourceAsStream(resourcePath);
         if (is == null) {
-            System.err.println("   ⚠️  Resource not found: " + resourcePath);
+            System.err.println("     Resource not found: " + resourcePath);
             return null;
         }
         
@@ -118,7 +118,7 @@ public class ClimateDataService {
             
             String t2mSection = extractSection(content, "\"T2M\":{", "}}}");
             if (t2mSection == null) {
-                System.err.println("   ⚠️  No T2M data found in " + resourcePath);
+                System.err.println("     No T2M data found in " + resourcePath);
                 return null;
             }
             
@@ -127,7 +127,7 @@ public class ClimateDataService {
             return data;
             
         } catch (Exception e) {
-            System.err.println("   ⚠️  Error parsing " + resourcePath + ": " + e.getMessage());
+            System.err.println("     Error parsing " + resourcePath + ": " + e.getMessage());
             return null;
         }
     }
@@ -180,10 +180,10 @@ public class ClimateDataService {
         try {
             deforestationData = new DeforestationData();
             // DeforestationData now loads its own data in constructor
-            System.out.println("   ✓ Loaded deforestation data: " + deforestationData);
+            System.out.println("    Loaded deforestation data: " + deforestationData);
             
         } catch (Exception e) {
-            System.err.println("   ⚠️  Error loading deforestation data: " + e.getMessage());
+            System.err.println("     Error loading deforestation data: " + e.getMessage());
             deforestationData = new DeforestationData(); // Empty fallback
         }
     }

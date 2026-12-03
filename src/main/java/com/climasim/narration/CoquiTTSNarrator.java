@@ -40,21 +40,33 @@ public class CoquiTTSNarrator {
      *   3. TTS generation via Python script              (slow, background)
      */
     public void narrateClimateIssue(String dataType, int year, String text) {
-        String filename = getDecadeFile(year);
-        // 1. Try data-type specific folder (temperature/, forest/, sealevel/, etc.)
-        String subDir = getSubDirForDataType(dataType);
-        if (filename != null && tryPlayPrerecorded(subDir, filename)) return;
-        // 2. Weather folder exists and has content — use for extreme_weather type
-        if (dataType.contains("weather") || dataType.contains("disaster")) {
-            if (filename != null && tryPlayPrerecorded("weather", filename)) return;
+        if (dataType.equals("blackhole") || dataType.equals("black_hole")) {
+            if (tryPlayPrerecorded("blackhole", "journey.wav")) return;
+            narrateViaTTS(text, dynamicCacheDir + "/blackhole_journey.wav");
+            return;
         }
-        // 3. TTS with correct venv Python
-        String cacheKey = sanitize(dataType + "_" + year);
-        String cachePath = dynamicCacheDir + "/" + cacheKey + ".wav";
-        narrateViaTTS(text, cachePath);
+        String[] planetNames = {"sun","moon","mercury","venus","mars","jupiter","saturn"};
+        for (String p : planetNames) {
+            if (dataType.equalsIgnoreCase(p)) {
+                if (tryPlayPrerecorded("planets", p + ".wav")) return;
+                narrateViaTTS(text, dynamicCacheDir + "/planet_" + p + ".wav");
+                return;
+            }
+        }
+        // FIX: actually play the pre-recorded file
+        String subDir   = getSubDirForDataType(dataType);
+        String filename = getDecadeFile(year);
+        System.out.println("Narrating issue: " + subDir + "/" + filename);
+        if (filename != null && tryPlayPrerecorded(subDir, filename)) return;
+        // Fallback to TTS if no pre-recorded file
+        if (text != null && !text.isEmpty()) {
+            String cacheKey  = sanitize(dataType + "_" + year);
+            String cachePath = dynamicCacheDir + "/" + cacheKey + ".wav";
+            narrateViaTTS(text, cachePath);
+        }
     }
 
-    /**
+        /**
      * Narrate a specific particle location when user clicks it.
      * Pre-recorded → cached → TTS fallback.
      */
@@ -146,7 +158,7 @@ public class CoquiTTSNarrator {
                 // Ensure output directory exists
                 new File(outputPath).getParentFile().mkdirs();
 
-                // ✅ FIXED: positional args — text, speaker_wav, output_wav
+                //  FIXED: positional args — text, speaker_wav, output_wav
                 ProcessBuilder pb = new ProcessBuilder(
                     NarrationConfig.PYTHON_COMMAND,
                     scriptPath,
@@ -222,7 +234,7 @@ public class CoquiTTSNarrator {
             case "deforestation":
             case "forest":                return "forest";
             case "sea_level_rise":
-            case "sea_level":             return "sealevel";
+            case "sea_level":             return "sea_level";
             case "extreme_weather":
             case "extreme_weather_zone":
             case "disasters":             return "weather";
@@ -231,9 +243,20 @@ public class CoquiTTSNarrator {
             case "co2":                   return "co2";
             case "ocean_acidification":
             case "ocean_ph":              return "ocean";
-            case "arctic_ice":
+            case "arctic_ice":            return "arctic_ice";
             case "kessler":
             case "satellites":            return "satellites";
+            case "country_emissions":
+            case "emissions":             return "emissions";
+            case "black_hole":
+            case "blackhole":             return "blackhole";
+            case "sun":                   return "planets/sun";
+            case "moon":                  return "planets/moon";
+            case "mercury":               return "planets/mercury";
+            case "venus":                 return "planets/venus";
+            case "mars":                  return "planets/mars";
+            case "jupiter":               return "planets/jupiter";
+            case "saturn":                return "planets/saturn";
             default:                      return "timeline";
         }
     }

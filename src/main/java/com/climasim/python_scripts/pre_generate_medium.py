@@ -158,16 +158,16 @@ def generate_all():
     
     print("\n🔄 Loading TTS model (this takes 20-30 seconds)...")
     tts = TTS(model_name="tts_models/multilingual/multi-dataset/xtts_v2", gpu=False)
-    print("✅ Model loaded!")
+    print(" Model loaded!")
     
     decades = ["1979", "1980-1989", "1990-1999", "2000-2009", "2010-2019", "2020-2025"]
     
     # Generate North
-    print("\n🌎 Generating NORTH POLE narrations:")
+    print("\n Generating NORTH POLE narrations:")
     for decade in decades:
         out = os.path.join(north_dir, f"{decade}.wav")
         if os.path.exists(out):
-            print(f"⏩ Skipping north/{decade}.wav (exists)")
+            print(f" Skipping north/{decade}.wav (exists)")
             continue
         
         text = get_north_text(decade)
@@ -183,19 +183,19 @@ def generate_all():
             language="en"
         )
         size_kb = os.path.getsize(out) / 1024
-        print(f"✅ Done - {size_kb:.0f} KB")
+        print(f" Done - {size_kb:.0f} KB")
     
     # Generate South
-    print("\n🌍 Generating SOUTH POLE narrations:")
+    print("\n Generating SOUTH POLE narrations:")
     for decade in decades:
         out = os.path.join(south_dir, f"{decade}.wav")
         if os.path.exists(out):
-            print(f"⏩ Skipping south/{decade}.wav (exists)")
+            print(f" Skipping south/{decade}.wav (exists)")
             continue
         
         text = get_south_text(decade)
         word_count = len(text.split())
-        print(f"\n🔄 Generating south/{decade}.wav...")
+        print(f"\n Generating south/{decade}.wav...")
         print(f"   Words: {word_count} (approx {word_count//3} seconds)")
         print(f"   Preview: {text[:150]}...")
         
@@ -206,11 +206,11 @@ def generate_all():
             language="en"
         )
         size_kb = os.path.getsize(out) / 1024
-        print(f"✅ Done - {size_kb:.0f} KB")
+        print(f" Done - {size_kb:.0f} KB")
     
     print("\n" + "=" * 70)
-    print("✅ GENERATION COMPLETE!")
-    print("📁 Files saved to:")
+    print(" GENERATION COMPLETE!")
+    print(" Files saved to:")
     print(f"   {north_dir}")
     print(f"   {south_dir}")
     print("=" * 70)

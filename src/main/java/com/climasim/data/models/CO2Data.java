@@ -23,7 +23,7 @@ public class CO2Data {
         try {
             InputStream is = getClass().getResourceAsStream(CO2_DATA_PATH);
             if (is == null) {
-                System.err.println("   ⚠️  CO2 data not found: " + CO2_DATA_PATH);
+                System.err.println("     CO2 data not found: " + CO2_DATA_PATH);
                 return;
             }
             
@@ -52,11 +52,11 @@ public class CO2Data {
                 }
             }
             
-            System.out.println("   ✓ Loaded CO2 data: " + co2ByYear.size() + " years (" + 
+            System.out.println("    Loaded CO2 data: " + co2ByYear.size() + " years (" + 
                 getMinYear() + "-" + getMaxYear() + ")");
             
         } catch (IOException e) {
-            System.err.println("   ⚠️  Error loading CO2 data: " + e.getMessage());
+            System.err.println("     Error loading CO2 data: " + e.getMessage());
         }
     }
     

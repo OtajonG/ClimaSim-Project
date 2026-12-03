@@ -85,12 +85,16 @@ public class PolarIcePanel {
             "Year: " + selectedYear + " (controlled by Timeline)");
         ImGui.separator();
         
-        if (ImGui.begin("🧊 Polar Ice Analysis & ML Predictions", isOpen, 
+        if (ImGui.begin(" Polar Ice Analysis & ML Predictions", isOpen, 
                         ImGuiWindowFlags.None)) {
             
             // Create a scrollable region
             ImGui.beginChild("content", 0, -ImGui.getFrameHeightWithSpacing() - 10, 
                             false, ImGuiWindowFlags.AlwaysVerticalScrollbar);
+                            
+            
+            renderYearControl();
+            ImGui.separator();
             
             renderVisualizationOptions();
             ImGui.separator();
@@ -128,7 +132,7 @@ public class PolarIcePanel {
     }
     
     private void renderYearControl() {
-        ImGui.text("📅 Year Selection");
+        ImGui.text(" Year Selection");
         
         int[] yearArray = new int[]{selectedYear};
         ImGui.setNextItemWidth(450);
@@ -153,7 +157,7 @@ public class PolarIcePanel {
     }
     
     private void renderVisualizationOptions() {
-        ImGui.text("🎨 Visualization Options");
+        ImGui.text(" Visualization Options");
         
         // FIXED: Use primitive boolean with direct assignment
         if (ImGui.checkbox("Show Uncertainty Bands (95% CI)", showUncertainty)) {
@@ -175,11 +179,11 @@ public class PolarIcePanel {
     
     private void renderMLPredictions() {
         if (maxPrediction == null) return;
-        ImGui.text("🤖 ML Ensemble Status");
+        ImGui.text(" ML Ensemble Status");
         ImGui.separator();
         
         if (maxPrediction != null) {
-            ImGui.textColored(0.3f, 0.8f, 0.3f, 1.0f, "✅ ML Predictions Loaded");
+            ImGui.textColored(0.3f, 0.8f, 0.3f, 1.0f, " ML Predictions Loaded");
             
             ImGui.text("Active Models: " + maxPrediction.model_contributions.getActiveModelCount());
             ImGui.text("Top Model: " + maxPrediction.model_contributions.getTopModel());
@@ -203,7 +207,7 @@ public class PolarIcePanel {
                 if (!Double.isNaN(predictionForYear)) {
                     ImGui.spacing();
                     ImGui.textColored(1.0f, 0.8f, 0.3f, 1.0f, 
-                        String.format("📊 PREDICTION FOR %d:", selectedYear));
+                        String.format(" PREDICTION FOR %d:", selectedYear));
                     ImGui.text(String.format("   Mean: %.2f M km²", predictionForYear));
                     
                     if (showUncertainty) {
@@ -257,20 +261,20 @@ public class PolarIcePanel {
             if (maxPrediction.tipping_points != null && 
                 maxPrediction.tipping_points.ice_free_summer != null) {
                 ImGui.textColored(1.0f, 0.3f, 0.0f, 1.0f, 
-                    "⚠️ Ice-Free Summer: ~" + maxPrediction.tipping_points.ice_free_summer);
+                    " Ice-Free Summer: ~" + maxPrediction.tipping_points.ice_free_summer);
                 
                 // Show how close we are based on selected year
                 int tippingYear = maxPrediction.tipping_points.ice_free_summer;
                 if (selectedYear >= tippingYear) {
                     ImGui.textColored(1.0f, 0.0f, 0.0f, 1.0f, 
-                        "   ⚠️ YOU ARE PAST THE TIPPING POINT!");
+                        "    YOU ARE PAST THE TIPPING POINT!");
                 } else {
                     int yearsLeft = tippingYear - selectedYear;
                     ImGui.text(String.format("   %d years until tipping point", yearsLeft));
                 }
             }
             
-            if (ImGui.button("📊 Model Details", 200, 30)) {
+            if (ImGui.button(" Model Details", 200, 30)) {
                 showModelDetails = true;
             }
             
@@ -302,7 +306,7 @@ public class PolarIcePanel {
     }
     
     private void renderInstructions() {
-        ImGui.text("📖 How to Use");
+        ImGui.text(" How to Use");
         ImGui.textWrapped("• Use the year slider to change time period");
         ImGui.textWrapped("• View 3D ice visualization in the main window");
         ImGui.textWrapped("• Red line shows ML predictions for future years");
@@ -317,7 +321,7 @@ public class PolarIcePanel {
         
         ImGui.sameLine();
         
-        if (ImGui.button("❌ Close Panel", 150, 35)) {
+        if (ImGui.button(" Close Panel", 150, 35)) {
             UIManager.getInstance().hidePanel("polarIce");
         }
     }
@@ -329,7 +333,7 @@ public class PolarIcePanel {
         );
         ImGui.setNextWindowSize(600, 500);
         
-        if (ImGui.begin("🤖 ML Model Details", ImGuiWindowFlags.NoResize)) {
+        if (ImGui.begin(" ML Model Details", ImGuiWindowFlags.NoResize)) {
             
             if (maxPrediction != null) {
                 ImGui.text("MAXIMUM ENSEMBLE MODEL");
@@ -365,7 +369,7 @@ public class PolarIcePanel {
                     ImGui.text("Tipping Point Analysis:");
                     if (maxPrediction.tipping_points.ice_free_summer != null) {
                         ImGui.textColored(1.0f, 0.3f, 0.0f, 1.0f,
-                            "⚠️ Ice-Free Summer: ~" + maxPrediction.tipping_points.ice_free_summer);
+                            " Ice-Free Summer: ~" + maxPrediction.tipping_points.ice_free_summer);
                     }
                 }
             }
@@ -386,7 +390,7 @@ public class PolarIcePanel {
     }
     // Add this method to PolarIcePanel.java
     private void renderNarratorControls() {
-        ImGui.textColored(0.4f, 0.8f, 1.0f, 1.0f, "🎙️ AI Narrator");
+        ImGui.textColored(0.4f, 0.8f, 1.0f, 1.0f, " AI Narrator");
         
         if (narrator != null) {
             boolean narEnabled = narrator.isEnabled();
@@ -401,7 +405,7 @@ public class PolarIcePanel {
             
             if (narrator.isPlaying()) {
                 ImGui.sameLine();
-                ImGui.textColored(0.3f, 1.0f, 0.3f, 1.0f, "🔊 Speaking...");
+                ImGui.textColored(0.3f, 1.0f, 0.3f, 1.0f, " Speaking...");
             }
         }
     }
@@ -428,10 +432,10 @@ public class PolarIcePanel {
                 scenarioPredictions.put("pessimistic", 
                     mlClient.getScenarioPrediction("pessimistic", 75));
                 
-                System.out.println("✅ ML predictions loaded successfully");
+                System.out.println(" ML predictions loaded successfully");
                 
             } catch (Exception e) {
-                System.err.println("❌ Error loading ML predictions: " + e.getMessage());
+                System.err.println(" Error loading ML predictions: " + e.getMessage());
                 e.printStackTrace();
             }
         }).start();

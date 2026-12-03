@@ -31,7 +31,7 @@ public class ExtremeWeatherData {
         try {
             InputStream is = getClass().getResourceAsStream(DISASTER_DATA_PATH);
             if (is == null) {
-                System.err.println("   ⚠️  Disaster data not found: " + DISASTER_DATA_PATH);
+                System.err.println("     Disaster data not found: " + DISASTER_DATA_PATH);
                 return;
             }
             
@@ -105,12 +105,12 @@ public class ExtremeWeatherData {
                 }
             }
             
-            System.out.println("   ✓ Loaded disaster data: " + disastersByYear.size() + 
+            System.out.println("    Loaded disaster data: " + disastersByYear.size() + 
                 " years (" + getMinYear() + "-" + getMaxYear() + ")");
             System.out.println("   Total disasters: " + getTotalDisasters());
             
         } catch (IOException e) {
-            System.err.println("   ⚠️  Error loading disaster data: " + e.getMessage());
+            System.err.println("     Error loading disaster data: " + e.getMessage());
         }
     }
     

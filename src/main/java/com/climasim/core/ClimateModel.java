@@ -29,6 +29,7 @@ public class ClimateModel {
     private MLPrediction icePrediction;
     private boolean      mlLoaded = false;
     private long         lastRetryTime = 0; // Used for auto-reconnect
+    private volatile boolean mlCheckInFlight = false; 
 
     // Current prediction
     private ClimatePrediction currentPrediction;
@@ -37,6 +38,7 @@ public class ClimateModel {
     // Kessler state
     private boolean kesslerTriggered  = false;
     private int     kesslerTriggerYear = -1;
+    private boolean      lastMlLoadedState = false; // tracks mlLoaded transitions for cache invalidation
 
     private ClimateModel() {
         this.dataManager = DataManager.getInstance();
@@ -48,7 +50,7 @@ public class ClimateModel {
         }
         
         update(2024);
-        System.out.println("✅ ClimateModel initialized");
+        System.out.println(" ClimateModel initialized");
     }
     // Add this constructor (keep the existing one)
     private ClimateModel(MLPredictionClient client) {
@@ -61,7 +63,7 @@ public class ClimateModel {
         }
         
         update(2024);
-        System.out.println("✅ ClimateModel initialized with existing ML client");
+        System.out.println(" ClimateModel initialized with existing ML client");
     }
 
     public static ClimateModel getInstance() {
@@ -80,20 +82,31 @@ public class ClimateModel {
     // =========================================================================
 
     public void update(int year) {
-        // ✅ THE FIX: Auto-retry connecting to the ML server every 4 seconds until it works!
-        if (!mlLoaded) {
+        if (!mlLoaded && !mlCheckInFlight) {
             long currentTime = System.currentTimeMillis();
             if (currentTime - lastRetryTime > 4000) {
                 lastRetryTime = currentTime;
-                if (mlClient.checkServerHealth()) {
-                    System.out.println("🔄 ML Server is now online! Fetching predictions...");
-                    loadMLPredictions();
-                }
+                mlCheckInFlight = true;
+                Thread t = new Thread(() -> {
+                    try {
+                        if (mlClient.checkServerHealth()) {
+                            System.out.println(" ML Server is now online! Fetching predictions...");
+                            loadMLPredictions();
+                        }
+                    } finally {
+                        mlCheckInFlight = false;
+                    }
+                }, "climate-model-ml-retry");
+                t.setDaemon(true);
+                t.start();
             }
         }
 
-        this.currentYear      = year;
-        this.currentPrediction = buildPrediction(year);
+        if (currentPrediction == null || year != currentYear || mlLoaded != lastMlLoadedState) {
+            this.currentYear       = year;
+            this.currentPrediction = buildPrediction(year);
+            this.lastMlLoadedState = mlLoaded;
+        }
     }
 
     public ClimatePrediction getCurrentPrediction() {
@@ -187,8 +200,8 @@ public class ClimateModel {
         }
 
         // ── SATELLITES & KESSLER ─────────────────────────────────────────────
-        int     satCount    = computeSatelliteCount(year);
         boolean kesslerNow  = isKesslerActive(year);
+        int     satCount    = computeSatelliteCount(year, kesslerNow);
 
         // ── SUMMARY ──────────────────────────────────────────────────────────
         String summary = buildSummary(year, tempAnomaly, co2,
@@ -202,9 +215,9 @@ public class ClimateModel {
     // SATELLITE & KESSLER
     // =========================================================================
 
-    private int computeSatelliteCount(int year) {
+    private int computeSatelliteCount(int year, boolean kesslerActive) {
         if (year < 1957) return 0;
-        if (isKesslerActive(year)) {
+        if (kesslerActive) {
             int yearsAfter = year - kesslerTriggerYear;
             int remaining  = Math.max(0, 60 - yearsAfter * 8);
             return remaining;
@@ -215,12 +228,13 @@ public class ClimateModel {
 
     private boolean isKesslerActive(int year) {
         if (kesslerTriggered) return year >= kesslerTriggerYear;
-        if (year >= 2040 && !kesslerTriggered) {
+        if (year >= 2040) {
             float prob = (year - 2040) * 0.12f;
             if (Math.random() < prob * 0.01f) { 
                 kesslerTriggered   = true;
                 kesslerTriggerYear = year;
-                System.out.println("💀 ClimateModel: Kessler triggered at " + year);
+                System.out.println(" ClimateModel: Kessler triggered at " + year);
+                return true;
             }
         }
         return false;
@@ -241,15 +255,11 @@ public class ClimateModel {
     // =========================================================================
 
     private double getPolarIceExtent(int year) {
-        try {
-            Object polar = dataManager.getClass()
-                .getMethod("getPolarIceData").invoke(dataManager);
-            if (polar instanceof PolarIceData) {
-                float extent = ((PolarIceData) polar)
-                    .getSeptemberExtent(year, PolarIceData.NORTH);
-                if (extent > 0) return extent;
-            }
-        } catch (Exception ignored) {}
+        PolarIceData polar = dataManager.getPolarIceData();
+        if (polar != null) {
+            float extent = polar.getSeptemberExtent(year, PolarIceData.NORTH);
+            if (extent > 0) return extent;
+        }
         return extrapolateArcticIce(year);
     }
 
@@ -360,11 +370,11 @@ public class ClimateModel {
             // Only mark as loaded if we successfully got the data back!
             if (tempPrediction != null && co2Prediction != null) {
                 mlLoaded = true;
-                System.out.println("✅ ClimateModel: ML predictions successfully loaded into memory!");
+                System.out.println(" ClimateModel: ML predictions successfully loaded into memory!");
             }
 
         } catch (Exception e) {
-            System.out.println("⚠️ ClimateModel: ML loading failed — " + e.getMessage());
+            System.out.println(" ClimateModel: ML loading failed — " + e.getMessage());
         }
     }
 

@@ -32,7 +32,7 @@ public class IssueSelectionPanel {
         ImGui.setNextWindowSize(400, 100);
 
         if (ImGui.begin("Climate Issues - " + year, ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove)) {
-            ImGui.text("🌍 Major Climate Issues in " + year);
+            ImGui.text(" Major Climate Issues in " + year);
             ImGui.separator();
             ImGui.textColored(1.0f, 0.8f, 0.2f, 1.0f,
                     "Click on issues below to explore detailed information");
@@ -80,9 +80,9 @@ public class IssueSelectionPanel {
 
                 // Show data loading status
                 if (dataManager.isLoading()) {
-                    ImGui.text("⏳ Loading climate data...");
+                    ImGui.text(" Loading climate data...");
                 } else if (!dataManager.isDataLoaded()) {
-                    ImGui.text("❌ Climate data not loaded");
+                    ImGui.text(" Climate data not loaded");
                     if (ImGui.button("Retry Loading Data")) {
                         dataManager.refreshData();
                     }
@@ -121,23 +121,23 @@ public class IssueSelectionPanel {
      */
     private String getIssueIcon(String issueId) {
         if (issueId == null)
-            return "🌍";
+            return "";
 
         String lowerId = issueId.toLowerCase();
         if (lowerId.contains("warming") || lowerId.contains("temperature")) {
-            return "🔥";
+            return "";
         } else if (lowerId.contains("forest") || lowerId.contains("deforestation")) {
-            return "🌳";
+            return "";
         } else if (lowerId.contains("ocean") || lowerId.contains("acidification")) {
-            return "🌊";
+            return "";
         } else if (lowerId.contains("weather") || lowerId.contains("extreme")) {
-            return "🌪️";
+            return "";
         } else if (lowerId.contains("ice") || lowerId.contains("arctic")) {
-            return "🧊";
+            return "";
         } else if (lowerId.contains("biodiversity") || lowerId.contains("species")) {
-            return "🐾";
+            return "";
         } else {
-            return "🌍";
+            return "";
         }
     }
 }

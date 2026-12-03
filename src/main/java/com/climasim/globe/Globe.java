@@ -40,6 +40,11 @@ import static org.lwjgl.system.MemoryUtil.memAllocFloat;
 import static org.lwjgl.system.MemoryUtil.memAllocInt;
 import static org.lwjgl.system.MemoryUtil.memFree;
 
+import com.climasim.data.DataManager;
+import com.climasim.data.models.ClimateDataService;
+import com.climasim.data.models.DeforestationData;
+import com.climasim.data.models.OceanPHData;
+
 /**
  * REALISTIC EARTH GLOBE using real satellite texture images
  * 
@@ -56,50 +61,54 @@ public class Globe {
     private Vector3f position = new Vector3f(0.0f, 0.0f, 0.0f);
     private Vector3f rotation = new Vector3f(0.0f, 0.0f, 0.0f);
     private float scale = 1.0f;
-    private Matrix4f currentModelMatrix = new Matrix4f();  // ← for TemperatureCloudRenderer
+    private float temperatureChange   = 0.0f;
+    private float forestLoss           = 0.0f;
+    private float oceanAcidification   = 0.0f;
+    // iceCapReduction intentionally not added yet — see note below
 
+    private boolean explorerMode = true;
     // REALISTIC EARTH PARAMETERS
-    private static final int ULTRA_SEGMENTS = 200;
+    private static final int ULTRA_SEGMENTS = 400;
     private static final float RADIUS = 1.2f;
-    private float manualRotationY = 0.0f;
-    private float manualRotationX = 0.0f;
-
     // DYNAMIC LIGHTING SYSTEM
-    private Vector3f sunPosition = new Vector3f(3.0f, 2.0f, 3.0f);
-    private float sunIntensity = 1.5f;
-    private Vector3f ambientColor = new Vector3f(0.1f, 0.15f, 0.3f);
-    private Vector3f sunColor = new Vector3f(1.0f, 0.95f, 0.8f);
+    //private Vector3f sunPosition = new Vector3f(3.0f, 2.0f, 3.0f);
+    //private Vector3f sunPosition = new Vector3f(500.0f, 200.0f, 100.0f);
+    private Vector3f sunPosition = new Vector3f(20.0f, 8.0f, -180.0f);
+    private float sunIntensity = 1.05f;
+    private Vector3f ambientColor = new Vector3f(0.004f, 0.005f, 0.008f);
+    private Vector3f sunColor = new Vector3f(1.0f, 0.97f, 0.88f);
 
     // ATMOSPHERIC SCATTERING
-    private float atmosphereRadius = 1.35f;
-    private Vector3f scatteringCoeff = new Vector3f(0.1f, 0.2f, 0.5f);
-    private float atmosphereDensity = 0.25f;
+    private float atmosphereRadius = 1.22f;
+    private Vector3f scatteringCoeff = new Vector3f(0.05f, 0.15f, 0.85f);
+    private float atmosphereDensity = 0.15f;
     private float ozoneIntensity = 0.15f;
-
+    private float displacementScale = 0.012f;
+    
     // OCEAN SIMULATION
     private float waveStrength = 0.05f;
     private float waveSpeed = 2.0f;
-    private float oceanSpecular = 0.9f;
-    private Vector3f oceanColor = new Vector3f(0.1f, 0.3f, 0.6f);
+    private float oceanSpecular = 4.5f;
+    private Vector3f oceanColor = new Vector3f(0.02f, 0.15f, 0.6f);
     private float oceanFresnel = 0.8f;
     private float pollutionLevel = 0.0f;
 
     // CLOUD DYNAMICS
     private float cloudHeight = 0.05f;
-    private float cloudDensity = 0.7f;
-    private float cloudSpeed = 0.5f;
+    private float cloudDensity = 0.65f;
+    private float cloudSpeed = 0.08f;
     private Vector2f cloudOffset = new Vector2f(0.0f, 0.0f);
     private float cloudShadowing = 0.3f;
 
     // ICE CAPS AND POLAR REGIONS
     private float iceCapsIntensity = 0.8f;
-    private Vector3f iceColor = new Vector3f(0.9f, 0.95f, 1.0f);
-    private float polarBrightness = 1.2f;
+    private Vector3f iceColor = new Vector3f(0.95f, 0.97f, 1.0f);
+    private float polarBrightness = 1.35f;
 
     // CITY LIGHTS AND NIGHT SIDE
-    private float cityLightIntensity = 2.0f;
+    private float cityLightIntensity = 3.5f;
     private Vector3f cityLightColor = new Vector3f(1.0f, 0.8f, 0.4f);
-    private float nightSideVisibility = 0.1f;
+    private float nightSideVisibility = 0.0f;
 
     // TEXTURE MIXING PARAMETERS
     private float textureBlend = 1.0f;
@@ -107,14 +116,14 @@ public class Globe {
     private float climateDataInfluence = 0.3f;
 
     // SEASONAL AND CLIMATE EFFECTS
-    private float seasonalTilt = 0.0f;
+    private float tiltAngle = 23.5f;   // single source of truth for axial tilt
     private float climateIntensity = 1.0f;
     private float vegetationDensity = 0.85f;
     private float desertificationLevel = 0.0f;
 
     // ANIMATION AND DYNAMICS
     private float timeAccumulator = 0.0f;
-    private float earthRotationSpeed = 8.0f;
+    private float earthRotationSpeed = 0.5f;
     private Random random = new Random();
 
     // VERTEX DATA
@@ -124,6 +133,7 @@ public class Globe {
     // MULTI-LAYERED ATMOSPHERE
     private float[] atmosphereVertices;
     private int atmosphereVao, atmosphereVbo;
+    private int atmosphereIndexCount;
 
     public Globe() {
         System.out.println("Creating TEXTURE-BASED Realistic Earth Globe...");
@@ -149,14 +159,21 @@ public class Globe {
     }
 
     private void initializeRealisticEarth() {
-        rotation.z = 23.5f;
-        sunIntensity = 1.8f;
-        atmosphereDensity = 0.3f;
-        waveStrength = 0.08f;
-        cloudDensity = 0.95f;
-        textureBlend = 1.0f;
-        System.out.println("Earth parameters initialized for satellite texture rendering");
+        tiltAngle     = 23.5f;   // was: rotation.z = 23.5f  (dead write — never used by transform)
+        rotation.y    = 0.0f;    // explicit clean start
+        sunIntensity  = 1.05f;
+        atmosphereDensity = 0.12f;
+        waveStrength  = 0.0f;
+        cloudDensity  = 0.65f;
+        textureBlend  = 1.0f;
+        System.out.println("NASA-style Earth parameters initialized");
     }
+
+     public void setExplorerMode(boolean explorer) {
+        this.explorerMode = explorer;
+    }
+ 
+    public boolean isExplorerMode() { return explorerMode; }
 
     private void generateTextureBasedSphere() {
         int rings = ULTRA_SEGMENTS;
@@ -175,9 +192,14 @@ public class Globe {
                 float y = (float) (java.lang.Math.cos(phi));
                 float z = (float) (java.lang.Math.sin(phi) * java.lang.Math.sin(theta));
 
-                float elevation = generateTextureElevation(theta, phi);
-                float moisture = generateTextureMoisture(theta, phi);
-                float actualRadius = RADIUS + elevation * 0.01f;
+                // We don't need fake mathematical elevation anymore! The shader handles it.
+                double longitude = theta - Math.PI;  // convert back from the [0, 2π] theta convention to signed longitude
+                double latitude = (Math.PI / 2.0) - phi;
+                float elevation = generateTextureElevation(longitude, latitude);
+                float moisture  = generateTextureMoisture(longitude, latitude);
+
+                // Force a perfectly smooth base sphere
+                float actualRadius = RADIUS;
 
                 vertices[idx++] = x * actualRadius;
                 vertices[idx++] = y * actualRadius;
@@ -190,7 +212,22 @@ public class Globe {
 
                 float u = (float) s / sectors;
                 float v = (float) r / rings;
-                vertices[idx++] = u;
+
+                // CONFIRMED by TextureAlignmentProbe (run at startup): sampling earth_day.jpg /
+                // earth_specular.jpg at u=(lon+180)/360 with NO shift matched real-world
+                // land/water at all 5 tested landmarks, on both textures. The texture set is
+                // already authored with the antimeridian at u=0 — the same convention used
+                // everywhere else (theta above, CityLabelRenderer, ClimateParticleVisualizer).
+                // The old +0.5 shift was based on a wrong assumption about the asset and
+                // actively broke alignment: every texture-driven layer sharing this aTexCoord
+                // (day, night, clouds, normal, specular, bathymetry, vegetation) sampled color
+                // from the point 180° of longitude away from where the mesh vertex, city
+                // labels, and particles actually are.
+                float uFinal = u;
+                if (r == 0 || r == rings) {
+                    uFinal = 0.5f;  // pole singularity — any fixed U avoids a seam here
+                }
+                vertices[idx++] = uFinal;
                 vertices[idx++] = v;
 
                 float tx = (float) (-java.lang.Math.sin(theta));
@@ -340,71 +377,40 @@ public class Globe {
 
         glBindVertexArray(0);
     }
-    public void addManualRotation(float deltaX, float deltaY) {
-        manualRotationY += deltaX * 0.5f;  // Horizontal rotation
-        manualRotationX += deltaY * 0.5f;  // Vertical rotation
-        
-        // Clamp vertical rotation to prevent flipping
-        manualRotationX = Math.max(-90, Math.min(90, manualRotationX));
-    }
     public void setCloudVisibility(float visibility) {
         this.cloudDensity = Math.max(0.0f, Math.min(1.0f, visibility));
     }
-/**
- * Get the complete model matrix for the globe
- * Includes position, rotation (both auto and manual), and scale
- */
-    public Matrix4f getModelMatrix() {
-        return new Matrix4f()
-            .translate(position)
-            .rotateY((float)Math.toRadians(rotation.y))
-            .rotateX((float)Math.toRadians(rotation.x))
-            .rotateZ((float)Math.toRadians(seasonalTilt))
-            .scale(scale);
-    }
-    
-    public void resetManualRotation() {
-        manualRotationY = 0.0f;
-        manualRotationX = 0.0f;
+    // Globe.java — add this new method near getRotationMatrix()
+
+    /** Tilt-only transform (axial tilt, NO spin). Unlike getRotationMatrix(), this
+     *  deliberately excludes rotation.y — the sun's position should stay fixed
+     *  while the globe's own (fast, cosmetic) spin sweeps the day/night terminator
+     *  across the geography underneath it. Using the full rotation matrix here
+     *  made the sun visibly orbit the globe at the same rate the globe spins. */
+    public Matrix4f getTiltMatrix() {
+        return new Matrix4f().rotateZ((float) Math.toRadians(tiltAngle));
     }
 
+    // REPLACE the update() body's rotation comment block with:
     public void update(float deltaTime) {
         timeAccumulator += deltaTime;
-        
-        // ✅ FIXED: Handle rotation properly
-        if (earthRotationSpeed > 0.0f) {
-            // Auto-rotation (when not paused)
-            rotation.y += earthRotationSpeed * deltaTime;
-            
-            // Keep rotation in 0-360 range
-            if (rotation.y > 360.0f) rotation.y -= 360.0f;
-            if (rotation.y < 0.0f) rotation.y += 360.0f;
-        } else {
-            // Manual rotation (when paused)
-            rotation.y = manualRotationY;
-            rotation.x = manualRotationX;
-        }
-        
-        
-        // Sun animation
-        float sunAngle = timeAccumulator * 0.2f;
-        sunPosition.x = 4.0f * (float) java.lang.Math.cos(sunAngle);
-        sunPosition.y = 2.0f * (float) java.lang.Math.sin(sunAngle * 0.5f);
-        sunPosition.z = 4.0f * (float) java.lang.Math.sin(sunAngle);
 
-        // Cloud movement
-        cloudOffset.x += cloudSpeed * deltaTime * 0.01f;
-        cloudOffset.y += cloudSpeed * deltaTime * 0.005f;
+        rotation.x = 0.0f;
 
-        // Seasonal changes
-        seasonalTilt = 23.5f + 2.0f * (float) java.lang.Math.sin(timeAccumulator * 0.1f);
-        seasonalVariation = (float) java.lang.Math.sin(timeAccumulator * 0.08f);
+        // Positive accumulation — no double-negative.
+        // buildModelMatrix uses rotation.y directly; no negation anywhere.
+        rotation.y += earthRotationSpeed * deltaTime;
+        if (rotation.y >= 360.0f) rotation.y -= 360.0f;
+        if (rotation.y <    0.0f) rotation.y += 360.0f;
 
-        // Atmospheric dynamics
-        atmosphereDensity = 0.25f + 0.05f * (float) java.lang.Math.sin(timeAccumulator * 0.3f);
-        waveSpeed = 2.0f + 0.5f * (float) java.lang.Math.sin(timeAccumulator * 0.4f);
+        cloudOffset.x += cloudSpeed * deltaTime * 0.005f;
+        cloudOffset.y  = 0.0f;
+
+        // tiltAngle is constant (23.5f set at init). Compute seasonal variation for shaders only.
+        seasonalVariation = (float) Math.sin(timeAccumulator * 0.08f);
+        waveSpeed = 2.0f + 0.5f * (float) Math.sin(timeAccumulator * 0.4f);
+        // Note: seasonalTilt field is deleted. tiltAngle drives the real transform.
     }
-
     
     public void render(Matrix4f viewMatrix, Matrix4f projectionMatrix, float brightness) {
         // Enable advanced OpenGL features
@@ -425,22 +431,14 @@ public class Globe {
         shader.setVector3f("viewPos", cameraPos);
 
         // 1. BUILD the model matrix
-        Matrix4f modelMatrix = new Matrix4f()
-            .identity()
-            .translate(position)
-            .rotateY((float) java.lang.Math.toRadians(rotation.y))
-            .rotateX((float) java.lang.Math.toRadians(rotation.x))
-            .rotateZ((float) java.lang.Math.toRadians(seasonalTilt))
-            .scale(scale);
-
-        // 2. Store it for TemperatureCloudRenderer
-        currentModelMatrix.set(modelMatrix);
-
+        // 1. BUILD the model matrix (single source of truth)
+        Matrix4f modelMatrix = getModelMatrix();
         // 3. Pass matrices to shader
         shader.setMatrix4f("model", modelMatrix);
         shader.setMatrix4f("view", viewMatrix);
         shader.setMatrix4f("projection", projectionMatrix);
 
+        shader.setFloat("explorerMode", explorerMode ? 1.0f : 0.0f);
         // ===== ALL SHADER UNIFORMS (RESTORED - these were missing!) =====
         
         // Lighting
@@ -456,7 +454,7 @@ public class Globe {
         shader.setFloat("ozoneIntensity", ozoneIntensity);
         
         // Ocean
-        shader.setFloat("waveStrength", waveStrength);
+        shader.setFloat("waveStrength", 0.0f);
         shader.setFloat("waveSpeed", waveSpeed);
         shader.setFloat("oceanSpecular", oceanSpecular);
         shader.setVector3f("oceanColor", oceanColor);
@@ -489,13 +487,17 @@ public class Globe {
         shader.setFloat("seasonalVariation", seasonalVariation);
         shader.setFloat("climateDataInfluence", climateDataInfluence);
         
-        // Climate change parameters (default to 0, updated via updateForYear)
-        shader.setFloat("temperatureChange", 0.0f);
-        shader.setFloat("iceCapReduction", 0.0f);
-        shader.setFloat("forestLoss", 0.0f);
-        shader.setFloat("oceanAcidification", 0.0f);
-        shader.setFloat("pollutionLevel", 0.0f);
-        
+        // Climate change parameters — now driven by updateForYear()
+        shader.setFloat("temperatureChange", temperatureChange);
+        shader.setFloat("iceCapReduction", 0.0f); // TODO — see note, no confirmed data source yet
+        shader.setFloat("forestLoss", forestLoss);
+        shader.setFloat("oceanAcidification", oceanAcidification);
+        shader.setFloat("pollutionLevel", pollutionLevel);
+        // Displacement scale — tuned for 21K normal map detail
+        // 0.012 = ~14km mountain height equivalent on 1.2 radius globe
+        // Displacement scale — tuned for 21K normal map detail
+        // 0.012 = ~14km mountain height equivalent on 1.2 radius globe
+        shader.setFloat("displacementScale", displacementScale);
         // Not rendering atmosphere in this pass
         shader.setFloat("atmospherePass", 0.0f);
 
@@ -510,35 +512,48 @@ public class Globe {
         shader.unbind();
         glDisable(GL_BLEND);
         glDisable(GL_CULL_FACE);
+        
     }
+    private Matrix4f buildModelMatrix() {
+        return new Matrix4f()
+            .translate(position)
+            .rotateZ((float) Math.toRadians(tiltAngle))
+            .rotateY((float) Math.toRadians(rotation.y))   // the only sign that matters
+            .scale(scale);
+    }
+ 
+    public Matrix4f getModelMatrix() {
+        return buildModelMatrix();  // ONE public entry point — no variants
+    }
+
+
     public void renderAtmosphere(Matrix4f viewMatrix, Matrix4f projectionMatrix) {
+        org.lwjgl.opengl.GL11.glEnable(org.lwjgl.opengl.GL11.GL_POLYGON_OFFSET_FILL);
+        org.lwjgl.opengl.GL11.glPolygonOffset(-1.0f, -1.0f);
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        glDisable(GL_CULL_FACE);
         glDepthMask(false);
-
+        glEnable(GL_CULL_FACE);
+        glCullFace(GL_BACK); // render front faces only — the outside of the shell
+ 
         shader.use();
-
-        // Use main globe mesh but scaled up to atmosphere size
-        float atmScale = 1.201f; // Just 8% bigger than globe — thin shell only
-        
-        Matrix4f modelMatrix = new Matrix4f()
-        .identity()
-        .translate(position)
-        .rotateY((float) Math.toRadians(rotation.y))
-        .rotateX((float) Math.toRadians(rotation.x))
-        .scale(scale * atmScale);
-        // Note: NO seasonalTilt for atmosphere — it surrounds Earth uniformly
-
+ 
+        // Atmosphere shell: slightly larger than globe
+        // 1.012 = thin enough to not look like a ring, big enough to show limb glow
+        float atmScale = 1.015f;
+ 
+        Matrix4f modelMatrix = getModelMatrix().scale(atmScale);
+ 
         shader.setMatrix4f("model", modelMatrix);
         shader.setMatrix4f("view", viewMatrix);
         shader.setMatrix4f("projection", projectionMatrix);
-
+ 
         Matrix4f invView = new Matrix4f(viewMatrix).invert();
         Vector3f cameraPos = new Vector3f();
         invView.getTranslation(cameraPos);
         shader.setVector3f("viewPos", cameraPos);
-
+        shader.setFloat("explorerMode",      explorerMode ? 1.0f : 0.0f);
+        shader.setFloat("displacementScale", 0.0f);
         shader.setFloat("atmospherePass", 1.0f);
         shader.setVector3f("sunPosition", sunPosition);
         shader.setFloat("sunIntensity", sunIntensity);
@@ -549,25 +564,21 @@ public class Globe {
         shader.setFloat("atmosphereDensity", atmosphereDensity);
         shader.setFloat("ozoneIntensity", ozoneIntensity);
         shader.setFloat("time", timeAccumulator);
-        
-        // Climate change makes atmosphere thicker and more polluted
-        float pollution = Math.max(0.0f, desertificationLevel * 0.5f);
-        shader.setFloat("pollutionLevel", pollution);
-
-        // Need textures bound so shader samplers don't fail
+        shader.setFloat("pollutionLevel", Math.max(0.0f, desertificationLevel * 0.5f));
+ 
         material.bind(shader);
-
-        // Render using main globe VAO — same mesh, just bigger
-        glBindVertexArray(vao);
+ 
+        glBindVertexArray(vao);  // reuse main globe mesh, just scaled up
         glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, 0);
         glBindVertexArray(0);
-
+ 
         shader.setFloat("atmospherePass", 0.0f);
         shader.unbind();
-
+ 
         glDepthMask(true);
-        glEnable(GL_CULL_FACE);
+        glCullFace(GL_BACK); // restore
         glDisable(GL_BLEND);
+        org.lwjgl.opengl.GL11.glDisable(org.lwjgl.opengl.GL11.GL_POLYGON_OFFSET_FILL);
     }
 
     // =========================================================================
@@ -595,17 +606,38 @@ public class Globe {
         }
 
         if (year > 1900) {
-            float yearProgress = (year - 1900) / 200.0f;
+            float yearProgress = Math.min(1.0f, Math.max(0.0f, (year - 1900) / 200.0f));
 
-            atmosphereDensity = 0.25f + yearProgress * 0.15f;
-            sunIntensity = 1.8f + yearProgress * 0.3f;
-            iceCapsIntensity = 0.8f - yearProgress * 0.4f;
-            desertificationLevel = yearProgress * 0.3f;
-            pollutionLevel = yearProgress * 0.4f;
-            vegetationDensity = 0.85f - yearProgress * 0.2f;
+            atmosphereDensity = 0.12f + yearProgress * 0.04f;  // stays thin
+            sunIntensity = 1.3f + yearProgress * 0.1f;          // stays bright
+            iceCapsIntensity = Math.max(0f, 0.8f - yearProgress * 0.4f);
+            desertificationLevel = Math.min(1f, yearProgress * 0.3f);
+            pollutionLevel = Math.min(1f, yearProgress * 0.4f);
+            vegetationDensity = Math.max(0f, 0.85f - yearProgress * 0.2f);
 
             Vector3f targetOceanColor = new Vector3f(0.15f, 0.4f, 0.5f);
             oceanColor.lerp(targetOceanColor, yearProgress * 0.3f);
+        }
+        // Real-data-driven shader climate uniforms.
+        // Mirrors the exact normalization ClimateParticleVisualizer.java already
+        // uses for the particle layers, so the globe surface and the particle
+        // data agree with each other.
+        ClimateDataService svc = DataManager.getInstance().getClimateService();
+        if (svc != null) {
+            Double anomaly = svc.getGlobalAnomalyForYear(year);
+            if (anomaly != null) {
+                temperatureChange = (float) Math.min(1.0, Math.max(0.0, (anomaly + 0.5) / 4.5));
+            }
+            DeforestationData def = svc.getDeforestationData();
+            if (def != null) {
+                double lossPercent = def.getForestLossPercent(Math.min(year, 2025), 1990);
+                forestLoss = (float) Math.min(1.0, Math.max(0.0, lossPercent / 30.0));
+            }
+            OceanPHData ph = svc.getOceanPHData();
+            if (ph != null) {
+                double pHVal = ph.getPH(year);
+                oceanAcidification = (float) Math.min(1.0, Math.max(0.0, (8.18 - pHVal) / 0.3));
+            }
         }
     }
 
@@ -686,7 +718,7 @@ public class Globe {
     public void setRotation(Vector3f rotation) { this.rotation.set(rotation); }
     public float getScale() { return scale; }
     public void setScale(float scale) { this.scale = scale; }
-    public float getSeasonalTilt() {
-    return seasonalTilt;
-}
+    public float getRotationY() { return rotation.y; }
+    public float getTilt() { return tiltAngle; }
+
 }

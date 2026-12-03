@@ -88,7 +88,7 @@ public class TemperatureCloudRenderer {
         }
 
         buildVAO();
-        System.out.println("✅ TemperatureCloudRenderer initialized (INTEGRATED MODE)");
+        System.out.println(" TemperatureCloudRenderer initialized (INTEGRATED MODE)");
         System.out.println("   Generates " + POINTS_PER_DATA + " particles per data point");
         StateManager.getInstance().addYearChangeListener(this::onYearChanged);
     }
@@ -99,7 +99,7 @@ public class TemperatureCloudRenderer {
     // ✅ SET REFERENCE TO HEATMAP
     public void setHeatMap(HeatMap heatMap) {
         this.heatMap = heatMap;
-        System.out.println("✅ Cloud renderer linked to HeatMap data source");
+        System.out.println(" Cloud renderer linked to HeatMap data source");
     }
 
     private void buildVAO() {
@@ -188,7 +188,7 @@ public class TemperatureCloudRenderer {
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
         pointShader.use();
-        pointShader.setModel(globeModelMatrix);
+        
         pointShader.setView(viewMatrix);
         pointShader.setProjection(projectionMatrix);
         pointShader.setPointSize(12.0f);  // Medium-large soft clouds
@@ -209,7 +209,7 @@ public class TemperatureCloudRenderer {
         return new Vector3f(
             radius * (float) Math.cos(lat) * (float) Math.cos(lon),
             radius * (float) Math.sin(lat),
-            radius * (float) Math.cos(lat) * (float) Math.sin(lon)
+            -radius * (float) Math.cos(lat) * (float) Math.sin(lon)
         );
     }
 
@@ -238,7 +238,7 @@ public class TemperatureCloudRenderer {
 
     public void setEnabled(boolean e) {
         enabled = e;
-        System.out.println("🌡️ TemperatureCloudRenderer " + (e ? "enabled" : "disabled"));
+        System.out.println(" TemperatureCloudRenderer " + (e ? "enabled" : "disabled"));
     }
     
     public boolean isEnabled() { return enabled; }

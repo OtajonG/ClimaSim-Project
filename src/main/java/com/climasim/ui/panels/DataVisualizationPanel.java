@@ -35,7 +35,7 @@ public class DataVisualizationPanel {
         ImGui.setNextWindowSize(700, 80);
 
         if (ImGui.begin("Climate Data Analysis", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove)) {
-            ImGui.text("📊 " + selectedIssue.getTitle());
+            ImGui.text(" " + selectedIssue.getTitle());
             ImGui.separator();
             ImGui.text("Real climate data from NASA, NOAA, NSIDC, and EM-DAT");
         }
@@ -67,14 +67,14 @@ public class DataVisualizationPanel {
             ImGui.spacing();
 
             ImGui.pushStyleColor(ImGuiCol.Button, 0.2f, 0.6f, 0.8f, 1.0f);
-            if (ImGui.button("💡 View Solutions", 200, 40)) {
+            if (ImGui.button(" View Solutions", 200, 40)) {
                 stateManager.showSolutionsView();
             }
             ImGui.popStyleColor();
             
             ImGui.sameLine();
             
-            if (ImGui.button("📥 Export Data", 200, 40)) {
+            if (ImGui.button(" Export Data", 200, 40)) {
                 System.out.println("Export data functionality - to be implemented");
             }
         }
@@ -84,7 +84,7 @@ public class DataVisualizationPanel {
         ImGui.setNextWindowSize(250, 50);
 
         if (ImGui.begin("Navigation##data", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize)) {
-            if (ImGui.button("← Back to Analysis")) {
+            if (ImGui.button("Back to Analysis")) {
                 stateManager.setState(AppState.ISSUE_DEEP_DIVE);
             }
         }
@@ -92,12 +92,12 @@ public class DataVisualizationPanel {
     }
     
     private void renderTemperatureData() {
-        ImGui.text("📈 Global Temperature Change (NASA/NOAA Data)");
+        ImGui.text(" Global Temperature Change (NASA/NOAA Data)");
         ImGui.separator();
         
         ClimateDataService climateService = dataManager.getClimateService();
         if (climateService == null) {
-            ImGui.text("⚠️ Climate data service not available");
+            ImGui.text(" Climate data service not available");
             return;
         }
         
@@ -126,22 +126,22 @@ public class DataVisualizationPanel {
             double decades = (2024 - 1981) / 10.0;
             double ratePerDecade = totalWarming / decades;
             ImGui.spacing();
-            ImGui.text(String.format("📊 Warming Trend: +%.2f°C per decade (real measured rate)", ratePerDecade));
+            ImGui.text(String.format(" Warming Trend: +%.2f°C per decade (real measured rate)", ratePerDecade));
         }
         
         ImGui.spacing();
-        ImGui.text("🌡️  Current Rate: Accelerating in recent decades");
+        ImGui.text("  Current Rate: Accelerating in recent decades");
     }
     
     private void renderOverallClimateData() {
-        ImGui.text("📈 Key Climate Indicators (Real Data)");
+        ImGui.text(" Key Climate Indicators (Real Data)");
         ImGui.separator();
         
         ClimateDataService climateService = dataManager.getClimateService();
         if (climateService == null) return;
         
         // CO2 Data
-        ImGui.text("🌫️  CO2 Levels (NOAA Mauna Loa):");
+        ImGui.text("  CO2 Levels (NOAA Mauna Loa):");
         CO2Data co2Data = climateService.getCO2Data();
         if (co2Data != null) {
             ImGui.text(String.format("  1980: %.1f ppm", co2Data.getCO2Level(1980)));
@@ -156,7 +156,7 @@ public class DataVisualizationPanel {
         ImGui.spacing();
         
         // Sea Level Data
-        ImGui.text("🌊 Sea Level Rise (NASA Satellites):");
+        ImGui.text(" Sea Level Rise (NASA Satellites):");
         SeaLevelData seaData = climateService.getSeaLevelData();
         if (seaData != null) {
             ImGui.text(String.format("  1993: %.1f mm (baseline)", seaData.getSeaLevelChange(1993)));
@@ -169,7 +169,7 @@ public class DataVisualizationPanel {
         ImGui.spacing();
         
         // Ocean pH Data
-        ImGui.text("🐚 Ocean Acidification (NOAA):");
+        ImGui.text(" Ocean Acidification (NOAA):");
         OceanPHData phData = climateService.getOceanPHData();
         if (phData != null) {
             ImGui.text(String.format("  1980: pH %.3f", phData.getPH(1980)));
@@ -183,7 +183,7 @@ public class DataVisualizationPanel {
     }
     
     private void renderOceanData() {
-        ImGui.text("🌊 Ocean Acidification Data (NOAA)");
+        ImGui.text(" Ocean Acidification Data (NOAA)");
         ImGui.separator();
         
         ClimateDataService climateService = dataManager.getClimateService();
@@ -191,7 +191,7 @@ public class DataVisualizationPanel {
         
         OceanPHData phData = climateService.getOceanPHData();
         if (phData == null) {
-            ImGui.text("⚠️ Ocean pH data not available");
+            ImGui.text(" Ocean pH data not available");
             return;
         }
         
@@ -209,12 +209,12 @@ public class DataVisualizationPanel {
         }
         
         ImGui.spacing();
-        ImGui.text("⚠️  Impact Level: " + phData.getThreatLevel(2024));
-        ImGui.text(String.format("📉 Rate: %.4f pH per decade", phData.getDeclineRate(2024, 1980)));
+        ImGui.text("  Impact Level: " + phData.getThreatLevel(2024));
+        ImGui.text(String.format(" Rate: %.4f pH per decade", phData.getDeclineRate(2024, 1980)));
     }
     
     private void renderDeforestationData() {
-        ImGui.text("🌳 Global Forest Cover (FAO Data)");
+        ImGui.text(" Global Forest Cover (FAO Data)");
         ImGui.separator();
         
         ClimateDataService climateService = dataManager.getClimateService();
@@ -222,7 +222,7 @@ public class DataVisualizationPanel {
         
         DeforestationData forestData = climateService.getDeforestationData();
         if (forestData == null) {
-            ImGui.text("⚠️ Deforestation data not available");
+            ImGui.text(" Deforestation data not available");
             return;
         }
         
@@ -248,12 +248,12 @@ public class DataVisualizationPanel {
         ImGui.spacing();
         double totalLoss = forestData.getForestLoss(2025, 1990);
         double rate = forestData.getDeforestationRate(2015, 2025);
-        ImGui.text(String.format("📉 Total Loss since 1990: %.1f million hectares", totalLoss));
-        ImGui.text(String.format("⚠️  Rate: %.2f M ha/year", rate));
+        ImGui.text(String.format(" Total Loss since 1990: %.1f million hectares", totalLoss));
+        ImGui.text(String.format("  Rate: %.2f M ha/year", rate));
     }
     
     private void renderExtremeWeatherData() {
-        ImGui.text("⚠️  Extreme Weather Events (EM-DAT Database)");
+        ImGui.text("  Extreme Weather Events (EM-DAT Database)");
         ImGui.separator();
         
         ClimateDataService climateService = dataManager.getClimateService();
@@ -261,7 +261,7 @@ public class DataVisualizationPanel {
         
         ExtremeWeatherData weatherData = climateService.getExtremeWeatherData();
         if (weatherData == null) {
-            ImGui.text("⚠️ Disaster data not available");
+            ImGui.text(" Disaster data not available");
             return;
         }
         
@@ -280,14 +280,14 @@ public class DataVisualizationPanel {
         }
         
         ImGui.spacing();
-        ImGui.text(String.format("📈 Trend: %.1f increase per decade", 
+        ImGui.text(String.format(" Trend: %.1f increase per decade", 
             weatherData.getDecadalTrend(2024)));
-        ImGui.text(String.format("📊 Total Events: %d since 1900", 
+        ImGui.text(String.format(" Total Events: %d since 1900", 
             weatherData.getTotalDisasters()));
     }
     
     private void renderIceData() {
-        ImGui.text("🧊 Polar Ice Extent (NSIDC Data)");
+        ImGui.text(" Polar Ice Extent (NSIDC Data)");
         ImGui.separator();
         
         YearlyClimateData data2024 = dataManager.getClimateDataForYear(2024);
@@ -306,12 +306,12 @@ public class DataVisualizationPanel {
             ImGui.text(String.format("  Loss: %.1f M km² (%.0f%%)", loss, lossPercent));
             
             ImGui.spacing();
-            ImGui.text("⚠️  Status: Accelerating decline");
+            ImGui.text("  Status: Accelerating decline");
             float ratePerDecade = (lossPercent / 44) * 10;
-            ImGui.text(String.format("📉 Rate: -%.1f%% per decade", ratePerDecade));
-            ImGui.text("🐻 Impact: Critical for Arctic ecosystems");
+            ImGui.text(String.format(" Rate: -%.1f%% per decade", ratePerDecade));
+            ImGui.text(" Impact: Critical for Arctic ecosystems");
         } else {
-            ImGui.text("⚠️ Ice data not available");
+            ImGui.text(" Ice data not available");
         }
     }
     
@@ -320,7 +320,7 @@ public class DataVisualizationPanel {
         ImGui.setNextWindowSize(700, 600);
         
         if (ImGui.begin("Climate Data Overview", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove)) {
-            ImGui.text("📊 Real Climate Data Dashboard");
+            ImGui.text(" Real Climate Data Dashboard");
             ImGui.separator();
             renderOverallClimateData();
         }

@@ -17,7 +17,7 @@ public class CountryCoordinates {
     private final Map<String, String>  iso3ToIso2   = new HashMap<>();
 
     private static final String CSV_PATH = "/data/country_coordinates/countries.csv";
-
+    private final Map<String, String> iso2ToName = new HashMap<>();
     private CountryCoordinates() {
         loadCSV();
         buildIso3Map();
@@ -51,14 +51,19 @@ public class CountryCoordinates {
                 int thirdComma  = line.indexOf(',', secondComma + 1);
                 if (thirdComma < 0) continue;
 
-                String iso2 = line.substring(0, firstComma).trim().toUpperCase();
+                String iso2   = line.substring(0, firstComma).trim().toUpperCase();
                 String latStr = line.substring(firstComma + 1, secondComma).trim();
                 String lonStr = line.substring(secondComma + 1, thirdComma).trim();
+                String name   = line.substring(thirdComma + 1).trim().replace("\"", "");
 
+                iso2ToName.put(iso2, name);
                 try {
                     float lat = Float.parseFloat(latStr);
                     float lon = Float.parseFloat(lonStr);
                     iso2ToCoords.put(iso2, new float[]{lat, lon});
+                    if (iso2ToCoords.size() < 5) { // print the first few rows as they load
+                        System.out.printf("[COORD-CHECK] %s → lat=%.4f lon=%.4f%n", iso2, lat, lon);
+                    }
                 } catch (NumberFormatException ignored) {}
             }
             reader.close();
@@ -125,5 +130,37 @@ public class CountryCoordinates {
         String iso2 = iso3ToIso2.get(iso3.toUpperCase());
         if (iso2 == null) return null;
         return iso2ToCoords.get(iso2);
+    }
+    public String getCountryFullName(String iso3) {
+        if (iso3 == null) return null;
+        String iso2 = iso3ToIso2.get(iso3.toUpperCase());
+        if (iso2 == null) return null;
+        return iso2ToName.get(iso2);
+    }
+    public Map<String, float[]> getAllIso3Coords() {
+        Map<String, float[]> result = new HashMap<>();
+        for (Map.Entry<String, String> e : iso3ToIso2.entrySet()) {
+            float[] coords = iso2ToCoords.get(e.getValue());
+            if (coords != null) result.put(e.getKey(), coords);
+        }
+        return result;
+    }
+
+    /**
+     * Nearest known country centroid to the given lat/lon — a rough
+     * approximation, used only when a particle isn't already tagged with an
+     * exact country (e.g. a city/region particle like "Tokyo" or
+     * "Arctic Alaska" rather than a "Country Emissions" particle that
+     * already carries its real country name).
+     */
+    public String findNearestCountry(float lat, float lon) {
+        String best = null;
+        double bestDist = Double.MAX_VALUE;
+        for (Map.Entry<String, float[]> e : getAllIso3Coords().entrySet()) {
+            float[] c = e.getValue();
+            double dist = Math.hypot(c[0] - lat, c[1] - lon);
+            if (dist < bestDist) { bestDist = dist; best = e.getKey(); }
+        }
+        return best;
     }
 }

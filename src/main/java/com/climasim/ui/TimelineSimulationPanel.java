@@ -42,11 +42,20 @@ public class TimelineSimulationPanel {
     private com.climasim.data.models.PolarIceData       polarIceData;
     private boolean showNorthPole = false;
     private boolean showSouthPole = false;
+    private boolean mlServerStartRequested = false;
     private int lastPolarYear = -1;
+    private Runnable mlServerStartCallback = null;
+    public void setMLServerStartCallback(Runnable callback) {
+        this.mlServerStartCallback = callback;
+    }
 
     public TimelineSimulationPanel(StateManager stateManager) {
         this.stateManager = stateManager;
         this.climateModel = ClimateModel.getInstance();
+    }
+    private com.climasim.core.PolarIceCameraController polarIceCamera;
+    public void setPolarIceCamera(com.climasim.core.PolarIceCameraController camera) {
+        this.polarIceCamera = camera;
     }
 
     /** Called by UIManager when a Climate Issue panel opens or closes */
@@ -57,6 +66,10 @@ public class TimelineSimulationPanel {
             com.climasim.data.models.PolarIceData data) {
         this.polarIceRenderer = renderer;
         this.polarIceData     = data;
+    }
+    private com.climasim.globe.Globe globe;
+    public void setGlobe(com.climasim.globe.Globe globe) {
+        this.globe = globe;
     }
     public void setNarrationCallbacks(
             java.util.function.BiConsumer<Integer,
@@ -71,26 +84,27 @@ public class TimelineSimulationPanel {
     // RENDER
     // =========================================================================
     public void render(float deltaTime) {
-        int currentYear = stateManager.getSelectedYear();
-
-        // Keep ClimateModel synced — drives ML extrapolation for future years
-        climateModel.update(currentYear);
-
-        // Year advance when playing
         if (isPlaying) {
-            yearAccumulator += deltaTime * animationSpeed * 10.0f;
+            int cy = stateManager.getSelectedYear();
+            // Was *10.0f — 10 years/sec meant the full 1980-2100 range played
+            // out in 12 seconds. *2.0f gives ~60 seconds at 1x, which is slow
+            // enough to actually watch the particles/indicators change.
+            yearAccumulator += deltaTime * animationSpeed * 2.0f;
             if (yearAccumulator >= 1.0f) {
                 int steps = (int) yearAccumulator;
                 yearAccumulator -= steps;
-                int next = currentYear + steps;
+                int next = cy + steps;
                 if (next >= targetYear) {
                     next = targetYear;
                     isPlaying = false;
                     yearAccumulator = 0.0f;
                 }
-                if (next != currentYear) stateManager.setSelectedYear(next);
+                if (next != cy) stateManager.setSelectedYear(next);
             }
         }
+
+        int currentYear = stateManager.getSelectedYear();
+        climateModel.update(currentYear);
 
         ImGui.setNextWindowPos(50, 30);
         ImGui.setNextWindowSize(520, 490);
@@ -126,7 +140,14 @@ public class TimelineSimulationPanel {
         if (isPlaying) {
             if (ImGui.button("Pause", 90, 30)) { isPlaying = false; yearAccumulator = 0.0f; }
         } else {
-            if (ImGui.button("Play",  90, 30)) { isPlaying = true;  yearAccumulator = 0.0f; }
+            if (ImGui.button("Play", 90, 30)) {
+                isPlaying = true;
+                yearAccumulator = 0.0f;
+                if (mlServerStartCallback != null && !mlServerStartRequested) {
+                    mlServerStartRequested = true;
+                    new Thread(mlServerStartCallback).start();
+                }
+            }
         }
         ImGui.sameLine();
         if (ImGui.button("Reset", 90, 30)) {
@@ -134,6 +155,8 @@ public class TimelineSimulationPanel {
             isPlaying = false;
             yearAccumulator = 0.0f;
         }
+        ImGui.sameLine();
+        if (ImGui.button("0.25x", 55, 30)) animationSpeed = 0.25f;
         ImGui.sameLine();
         if (ImGui.button("0.5x", 50, 30)) animationSpeed = 0.5f;
         ImGui.sameLine();
@@ -210,6 +233,8 @@ public class TimelineSimulationPanel {
             if (ImGui.button("North Pole ON", 130, 28)) {
                 showNorthPole = false;
                 if (polarIceRenderer != null) polarIceRenderer.setEnabled(false);
+                if (polarIceCamera != null) polarIceCamera.stop();
+                StateManager.getInstance().setPolarIceActive(false);
             }
             ImGui.popStyleColor();
         } else {
@@ -221,6 +246,12 @@ public class TimelineSimulationPanel {
                     polarIceRenderer.setYear(currentYr);
                     polarIceRenderer.setEnabled(true);
                 }
+                if (polarIceCamera != null) polarIceCamera.flyToNorthPole();
+                if (globe != null) {
+                    globe.setEarthRotationSpeed(0.0f);
+                    globe.setRotation(new org.joml.Vector3f(0, 0, 0));
+                }
+                StateManager.getInstance().setPolarIceActive(true);
             }
         }
         ImGui.sameLine();
@@ -229,6 +260,8 @@ public class TimelineSimulationPanel {
             if (ImGui.button("South Pole ON", 130, 28)) {
                 showSouthPole = false;
                 if (polarIceRenderer != null) polarIceRenderer.setEnabled(false);
+                if (polarIceCamera != null) polarIceCamera.stop();
+                StateManager.getInstance().setPolarIceActive(false);
             }
             ImGui.popStyleColor();
         } else {
@@ -240,6 +273,12 @@ public class TimelineSimulationPanel {
                     polarIceRenderer.setYear(currentYr);
                     polarIceRenderer.setEnabled(true);
                 }
+                if (polarIceCamera != null) polarIceCamera.flyToSouthPole();
+                if (globe != null) {
+                    globe.setEarthRotationSpeed(0.0f);
+                    globe.setRotation(new org.joml.Vector3f(0, 0, 0));
+                }
+                StateManager.getInstance().setPolarIceActive(true);
             }
         }
 
@@ -533,6 +572,10 @@ public class TimelineSimulationPanel {
                 ImGui.textWrapped(buildIceNarrative(ice, p.isMLPrediction()));
                 break;
             }
+            case "emissions": {
+                renderCountryEmissionsMode(stateManager.getSelectedYear());
+                break;
+            }
 
             default:
                 renderOverviewMode(p);
@@ -676,7 +719,84 @@ public class TimelineSimulationPanel {
             case "co2":         case "ocean_acid":      return "CO2 Emissions";
             case "ocean_ph":                            return "Ocean Acidification";
             case "arctic_ice":                          return "Arctic Ice";
+            case "emissions":  return "Country Emissions (CAT)";
             default:                                    return layer;
         }
+    }
+    private void renderCountryEmissionsMode(int year) {
+        java.util.Map<String, com.climasim.data.models.CountryEmissions> countries =
+            com.climasim.data.DataManager.getInstance().getCountryEmissions();
+
+        if (countries == null || countries.isEmpty()) {
+            ImGui.textColored(1.0f, 0.5f, 0.2f, 1f, "No country emissions data loaded.");
+            return;
+        }
+
+        ImGui.textColored(0.4f, 0.9f, 1.0f, 1f, "Country Emissions — " + year);
+        ImGui.textDisabled("Source: Climate Action Tracker 2026");
+        ImGui.separator();
+        ImGui.spacing();
+
+        // Rating counts and total
+        int compatible = 0, almost = 0, insuff = 0, high = 0, critical = 0;
+        double totalEmissions = 0;
+        for (com.climasim.data.models.CountryEmissions ce : countries.values()) {
+            double em = ce.getEmissionForYear(year);
+            if (!Double.isNaN(em) && em > 0) totalEmissions += em;
+            switch (ce.getRating()) {
+                case "1.5C compatible":         compatible++; break;
+                case "Almost sufficient":       almost++;     break;
+                case "Insufficient":            insuff++;     break;
+                case "Highly insufficient":     high++;       break;
+                case "Critically insufficient": critical++;   break;
+            }
+        }
+
+        int total = countries.size();
+        ImGui.text("Rating breakdown (" + total + " countries tracked):");
+        ImGui.spacing();
+        renderRatingBar("1.5C compatible",        compatible, total, 0.2f, 0.8f, 0.2f);
+        renderRatingBar("Almost sufficient",       almost,     total, 0.5f, 0.9f, 0.3f);
+        renderRatingBar("Insufficient",            insuff,     total, 1.0f, 0.8f, 0.2f);
+        renderRatingBar("Highly insufficient",     high,       total, 1.0f, 0.6f, 0.1f);
+        renderRatingBar("Critically insufficient", critical,   total, 1.0f, 0.2f, 0.2f);
+
+        ImGui.spacing();
+        ImGui.text(String.format("Total tracked: %.0f MtCO2e/year", totalEmissions));
+        ImGui.separator();
+        ImGui.spacing();
+
+        // Top 5 emitters
+        ImGui.text("Top emitters " + year + ":");
+        countries.values().stream()
+            .filter(ce -> !Double.isNaN(ce.getEmissionForYear(year))
+                && ce.getEmissionForYear(year) > 0)
+            .sorted((a, b) -> Double.compare(
+                b.getEmissionForYear(year), a.getEmissionForYear(year)))
+            .limit(5)
+            .forEach(ce -> {
+                double em = ce.getEmissionForYear(year);
+                org.joml.Vector3f col = ce.getRatingColor();
+                float prog = (float) Math.min(1.0, em / 12000.0);
+                ImGui.pushStyleColor(ImGuiCol.PlotHistogram, col.x, col.y, col.z, 1f);
+                ImGui.progressBar(prog, 490, 16,
+                    String.format("%s: %.0f MtCO2e (%s)",
+                        ce.getCountryName(), em, ce.getRating()));
+                ImGui.popStyleColor();
+            });
+
+        ImGui.spacing();
+        ImGui.textDisabled("Particle color on globe = climate rating");
+        ImGui.textDisabled("Particle size = emissions volume");
+    }
+
+    private void renderRatingBar(String label, int count, int total,
+                                float r, float g, float b) {
+        if (count == 0) return;
+        float prog = total > 0 ? (float) count / total : 0;
+        ImGui.pushStyleColor(ImGuiCol.PlotHistogram, r, g, b, 1f);
+        ImGui.progressBar(prog, 490, 14,
+            String.format("%s: %d", label, count));
+        ImGui.popStyleColor();
     }
 }

@@ -21,7 +21,7 @@ def generate_all_narrations(tts, voice_path, output_dir):
     regions = {"North": "Arctic", "South": "Antarctic"}
     
     total = len(years) * len(poles)
-    debug_print(f"\n📊 Pre-generating {total} narrations...")
+    debug_print(f"\n Pre-generating {total} narrations...")
     
     for pole in poles:
         region = regions[pole]
@@ -44,7 +44,7 @@ def generate_all_narrations(tts, voice_path, output_dir):
             
             # Skip if already exists
             if os.path.exists(filepath):
-                debug_print(f"⏩ Skipping existing: {filename}")
+                debug_print(f" Skipping existing: {filename}")
                 continue
             
             debug_print(f"🔄 Generating: {filename}")
@@ -55,11 +55,11 @@ def generate_all_narrations(tts, voice_path, output_dir):
                     speaker_wav=voice_path,
                     language="en"
                 )
-                debug_print(f"✅ Generated: {filename}")
+                debug_print(f" Generated: {filename}")
             except Exception as e:
-                debug_print(f"❌ Failed: {filename} - {e}")
+                debug_print(f" Failed: {filename} - {e}")
     
-    debug_print("\n✅ All narrations pre-generated!")
+    debug_print("\n All narrations pre-generated!")
 
 def main():
     if len(sys.argv) < 2:
@@ -73,18 +73,18 @@ def main():
     os.makedirs(output_dir, exist_ok=True)
     
     debug_print("=" * 60)
-    debug_print("🚀 TTS SERVER STARTING - PRE-GENERATION MODE")
+    debug_print(" TTS SERVER STARTING - PRE-GENERATION MODE")
     debug_print("=" * 60)
     
     # Load model once
-    debug_print("🔄 Loading TTS model...")
+    debug_print(" Loading TTS model...")
     tts = TTS(model_name="tts_models/multilingual/multi-dataset/xtts_v2", gpu=False)
-    debug_print("✅ Model loaded!")
+    debug_print(" Model loaded!")
     
     # PRE-GENERATE ALL NARRATIONS
     generate_all_narrations(tts, voice_path, output_dir)
     
-    debug_print("\n🎧 Server ready! Listening for requests...")
+    debug_print("\n Server ready! Listening for requests...")
     debug_print("=" * 60)
     
     # Now serve requests - just return file paths instantly!
@@ -110,18 +110,18 @@ def main():
                     "size": file_size,
                     "cached": True
                 }
-                debug_print(f"✅ Instant cache hit: {filename}")
+                debug_print(f" Instant cache hit: {filename}")
             else:
                 response = {
                     "status": "error",
                     "message": f"File not found: {filename}"
                 }
-                debug_print(f"❌ Cache miss: {filename}")
+                debug_print(f" Cache miss: {filename}")
             
             print(json.dumps(response), flush=True)
             
         except Exception as e:
-            debug_print(f"❌ Error: {e}")
+            debug_print(f" Error: {e}")
             response = {"status": "error", "message": str(e)}
             print(json.dumps(response), flush=True)
 

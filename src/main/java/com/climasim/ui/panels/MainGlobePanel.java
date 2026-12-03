@@ -25,7 +25,7 @@ public class MainGlobePanel {
         ImGui.setNextWindowSize(300, 150);
 
         if (ImGui.begin("Climate Globe Controls", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove)) {
-            ImGui.text("🌍 Interactive Climate Globe");
+            ImGui.text(" Interactive Climate Globe");
             ImGui.separator();
 
             // Year selection
@@ -36,13 +36,13 @@ public class MainGlobePanel {
 
             ImGui.spacing();
 
-            if (ImGui.button("🔍 Show Climate Issues", 200, 30)) {
+            if (ImGui.button(" Show Climate Issues", 200, 30)) {
                 stateManager.setSelectedYear(selectedYear.get());
                 stateManager.setState(AppState.ISSUE_SELECTION); // ← CORRECT: Goes to ISSUE_SELECTION
             }
 
             // Timeline simulation button - Fixed method call
-            if (ImGui.button("⏯️ Timeline Simulation", 200, 30)) {
+            if (ImGui.button("Timeline Simulation", 200, 30)) {
                 UIManager.getInstance().navigateToTimeline();
             }
         }
@@ -53,10 +53,10 @@ public class MainGlobePanel {
         ImGui.setNextWindowSize(350, 110);
 
         if (ImGui.begin("Controls", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove)) {
-            ImGui.text("🖱️ Left Mouse + Drag: Orbit around Earth");
-            ImGui.text("🎯 Mouse Wheel: Zoom in/out");
-            ImGui.text("📅 Use slider to change year (1980-2050)");
-            ImGui.text("🔍 Click 'Show Issues' to see climate problems");
+            ImGui.text(" Left Mouse + Drag: Orbit around Earth");
+            ImGui.text(" Mouse Wheel: Zoom in/out");
+            ImGui.text(" Use slider to change year (1980-2050)");
+            ImGui.text(" Click 'Show Issues' to see climate problems");
         }
         ImGui.end();
 
@@ -65,7 +65,7 @@ public class MainGlobePanel {
         ImGui.setNextWindowSize(190, 50);
         if (ImGui.begin("Navigation",
                 ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove)) {
-            if (ImGui.button("← Back to Welcome", 180, 30)) {
+            if (ImGui.button("Back to Welcome", 180, 30)) {
                 stateManager.returnToWelcome(); // This method exists in StateManager
             }
         }

@@ -52,7 +52,7 @@ public class PolarIceData {
         this.northDataDir = northDir;
         this.southDataDir = southDir;
 
-        System.out.println("📊 Loading ALL polar ice data...");
+        System.out.println(" Loading ALL polar ice data...");
 
         // Load all 12 monthly CSVs for each pole
         for (int month = 1; month <= 12; month++) {
@@ -63,7 +63,7 @@ public class PolarIceData {
             loadCSV(southCSV, SOUTH, month);
         }
 
-        System.out.println("🔍 Scanning for satellite images...");
+        System.out.println(" Scanning for satellite images...");
         int northImages = scanImages(northDir, NORTH);
         int southImages = scanImages(southDir, SOUTH);
         System.out.println("   North images found: " + northImages);
@@ -75,7 +75,7 @@ public class PolarIceData {
         if (septNorth != null) baselineNorth = septNorth.extent;
         if (septSouth != null) baselineSouth = septSouth.extent;
 
-        System.out.println("✅ Polar data loaded:");
+        System.out.println(" Polar data loaded:");
         System.out.println("   Years: " + getMinYear() + " – " + getMaxYear());
         System.out.println("   Total records: " + records.size());
         System.out.println("   Images indexed: " + imagePaths.size());
@@ -119,7 +119,7 @@ public class PolarIceData {
     private int scanImages(String dir, String region) {
         java.io.File folder = new java.io.File(dir);
         if (!folder.exists() || !folder.isDirectory()) {
-            System.err.println("   ⚠️  Directory not found: " + dir);
+            System.err.println("     Directory not found: " + dir);
             return 0;
         }
 
@@ -128,7 +128,7 @@ public class PolarIceData {
         );
         
         if (files == null || files.length == 0) {
-            System.err.println("   ⚠️  No images found in: " + dir);
+            System.err.println("     No images found in: " + dir);
             return 0;
         }
 
@@ -147,7 +147,7 @@ public class PolarIceData {
                     System.out.println("   ✓ " + name + " → key: " + key);
                 }
             } catch (Exception e) {
-                System.err.println("   ⚠️  Failed to parse: " + name + " (" + e.getMessage() + ")");
+                System.err.println("     Failed to parse: " + name + " (" + e.getMessage() + ")");
             }
         }
 
@@ -205,7 +205,7 @@ public class PolarIceData {
     // ✅ SET ML PREDICTIONS
     public void setMLPredictions(MLPrediction predictions) {
         this.mlPredictions = predictions;
-        System.out.println("✅ ML predictions loaded for " + predictions.size() + " future years");
+        System.out.println(" ML predictions loaded for " + predictions.size() + " future years");
     }
 
     public float getSeptemberExtent(int year, String region) {
@@ -252,7 +252,7 @@ public class PolarIceData {
         Map<Integer, Double> northData = getDataForPole("north");
         
         if (northData.isEmpty()) {
-            System.err.println("⚠️ No historical data available!");
+            System.err.println(" No historical data available!");
             return new double[]{7.0, 6.9, 6.8};  // Fallback
         }
         
@@ -266,7 +266,7 @@ public class PolarIceData {
             extent[i] = northData.getOrDefault(year, 7.0);
         }
         
-        System.out.println("✅ Historical extent array: " + extent.length + " years (" + minYear + "-" + maxYear + ")");
+        System.out.println(" Historical extent array: " + extent.length + " years (" + minYear + "-" + maxYear + ")");
         return extent;
     }
 
@@ -301,7 +301,7 @@ public class PolarIceData {
         
         // If no records found, try to generate from synthetic data
         if (data.isEmpty()) {
-            System.err.println("⚠️ No records found for pole: " + pole + ", using synthetic data");
+            System.err.println(" No records found for pole: " + pole + ", using synthetic data");
             for (int year = 1979; year <= 2025; year++) {
                 float extent = getSeptemberExtent(year, region);
                 if (extent > 0) {
@@ -310,7 +310,7 @@ public class PolarIceData {
             }
         }
         
-        System.out.println("✅ getDataForPole('" + pole + "'): " + data.size() + " years of data");
+        System.out.println(" getDataForPole('" + pole + "'): " + data.size() + " years of data");
         return data;
     }
 
@@ -358,7 +358,7 @@ public class PolarIceData {
         String path = imagePaths.get(key);
         
         if (path == null && year >= 1979 && year <= 2025) {
-            System.err.println("   ⚠️  No image for key: " + key);
+            System.err.println("     No image for key: " + key);
         }
         
         return path;

@@ -141,12 +141,17 @@ public class LocationManager {
     
     public LocationData getLocationByLatLon(double lat, double lon) {
         return allLocations.stream()
-            .min((a, b) -> {
-                double distA = Math.hypot(a.getLatitude() - lat, a.getLongitude() - lon);
-                double distB = Math.hypot(b.getLatitude() - lat, b.getLongitude() - lon);
-                return Double.compare(distA, distB);
-            })
+            .min((a, b) -> Double.compare(geoDistance(a, lat, lon), geoDistance(b, lat, lon)))
             .orElse(null);
+    }
+
+    private double geoDistance(LocationData loc, double lat, double lon) {
+        double dLat = loc.getLatitude() - lat;
+        double dLon = loc.getLongitude() - lon;
+        if (dLon > 180) dLon -= 360;
+        if (dLon < -180) dLon += 360;
+        dLon *= Math.cos(Math.toRadians(lat));  // same correction checkHover() already uses
+        return Math.hypot(dLat, dLon);
     }
     
     public void setSelectedLocation(LocationData loc) { this.selectedLocation = loc; }

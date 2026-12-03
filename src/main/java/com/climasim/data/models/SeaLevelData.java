@@ -23,7 +23,7 @@ public class SeaLevelData {
         try {
             InputStream is = getClass().getResourceAsStream(SEA_LEVEL_PATH);
             if (is == null) {
-                System.err.println("   ⚠️  Sea level data not found: " + SEA_LEVEL_PATH);
+                System.err.println("     Sea level data not found: " + SEA_LEVEL_PATH);
                 return;
             }
             
@@ -58,11 +58,11 @@ public class SeaLevelData {
                 }
             }
             
-            System.out.println("   ✓ Loaded sea level data: " + seaLevelByYear.size() + 
+            System.out.println("    Loaded sea level data: " + seaLevelByYear.size() + 
                 " years (" + getMinYear() + "-" + getMaxYear() + ")");
             
         } catch (IOException e) {
-            System.err.println("   ⚠️  Error loading sea level data: " + e.getMessage());
+            System.err.println("     Error loading sea level data: " + e.getMessage());
         }
     }
     

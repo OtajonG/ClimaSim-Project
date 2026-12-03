@@ -102,13 +102,23 @@ public class PolarIceRenderer {
         this.pointShader = shader;
         this.iceData = data;
         createIceCapShader();
-        System.out.println("🔧 Building polar ice cap meshes...");
+        System.out.println(" Building polar ice cap meshes...");
         buildCapMesh(true);
         buildCapMesh(false);
-        System.out.println("✅ PolarIceRenderer initialized");
+        System.out.println(" PolarIceRenderer initialized");
         StateManager.getInstance().addYearChangeListener(this::onYearChanged);
     }
     private void onYearChanged(int newYear) {
+        // StateManager's listener fires on EVERY year change (playback, slider,
+        // any setSelectedYear call) — not just while Polar Ice is visible.
+        // setYear() does real file I/O (stbi_load) + GL texture uploads, so
+        // running it unconditionally meant constant background texture churn
+        // during ordinary timeline playback, on top of the OOM pressure already
+        // found in texture loading elsewhere.
+        if (!enabled) {
+            this.displayYear = newYear;  // stay in sync for when it's re-enabled
+            return;
+        }
         setYear(newYear);
     }
 
@@ -167,23 +177,31 @@ public class PolarIceRenderer {
 
     private void loadSatelliteImages(int year) {
         if (year == lastLoadedYear) return;
-        
+
         String northPath = iceData.getImagePath(year, 9, PolarIceData.NORTH);
         if (northPath != null) {
             if (currentNorthTexture != 0) glDeleteTextures(currentNorthTexture);
             currentNorthTexture = loadTexture(northPath);
             northImageLoaded = (currentNorthTexture != 0);
-            if (northImageLoaded) System.out.println("   📷 Loaded: " + new java.io.File(northPath).getName());
+            if (northImageLoaded) System.out.println("    Loaded: " + new java.io.File(northPath).getName());
+        } else {
+            // No image for this year — clear stale state so the shader's
+            // hasImage==0 fallback color renders instead of an outdated photo.
+            if (currentNorthTexture != 0) { glDeleteTextures(currentNorthTexture); currentNorthTexture = 0; }
+            northImageLoaded = false;
         }
-        
+
         String southPath = iceData.getImagePath(year, 3, PolarIceData.SOUTH);
         if (southPath != null) {
             if (currentSouthTexture != 0) glDeleteTextures(currentSouthTexture);
             currentSouthTexture = loadTexture(southPath);
             southImageLoaded = (currentSouthTexture != 0);
-            if (southImageLoaded) System.out.println("   📷 Loaded: " + new java.io.File(southPath).getName());
+            if (southImageLoaded) System.out.println("    Loaded: " + new java.io.File(southPath).getName());
+        } else {
+            if (currentSouthTexture != 0) { glDeleteTextures(currentSouthTexture); currentSouthTexture = 0; }
+            southImageLoaded = false;
         }
-        
+
         lastLoadedYear = year;
     }
 
@@ -248,7 +266,7 @@ public class PolarIceRenderer {
             }
         }
         
-        System.out.println("🔨 Built " + (isNorth ? "NORTH" : "SOUTH") + " cap mesh");
+        System.out.println(" Built " + (isNorth ? "NORTH" : "SOUTH") + " cap mesh");
         System.out.println("   Center Y: " + String.format("%.3f", verts[1]));
         
         // Build indices (same as before)
@@ -317,11 +335,11 @@ public class PolarIceRenderer {
     public void setVisiblePoles(boolean north, boolean south) {
         this.showNorth = north;
         this.showSouth = south;
-        System.out.println("   🔍 setVisiblePoles: North=" + north + ", South=" + south);
+        System.out.println("    setVisiblePoles: North=" + north + ", South=" + south);
     }
 
     public void setEnabled(boolean e) { 
-        System.out.println("🔴 PolarIceRenderer.setEnabled(" + e + ") - was " + this.enabled);
+        System.out.println(" PolarIceRenderer.setEnabled(" + e + ") - was " + this.enabled);
         this.enabled = e; 
     }
     

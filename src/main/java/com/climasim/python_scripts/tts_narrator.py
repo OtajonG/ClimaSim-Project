@@ -24,9 +24,9 @@ def generate_narration(text, speaker_wav_path, output_path):
     Generate narration audio using voice cloning
     """
     try:
-        debug_print(f"📝 Text: {text[:50]}...")
-        debug_print(f"🎤 Voice sample: {speaker_wav_path}")
-        debug_print(f"💾 Output: {output_path}")
+        debug_print(f" Text: {text[:50]}...")
+        debug_print(f" Voice sample: {speaker_wav_path}")
+        debug_print(f" Output: {output_path}")
         debug_print(f"Current directory: {os.getcwd()}")
         
         # Check if TTS is available
@@ -46,13 +46,13 @@ def generate_narration(text, speaker_wav_path, output_path):
                     debug_print(f"  - {f}")
             return None
         
-        debug_print(f"✅ Voice file exists: {os.path.getsize(speaker_wav_path)} bytes")
+        debug_print(f" Voice file exists: {os.path.getsize(speaker_wav_path)} bytes")
         
         # Initialize TTS model
         debug_print("🔄 Loading TTS model (this may take a moment)...")
         tts = TTS(model_name="tts_models/multilingual/multi-dataset/xtts_v2", 
                   gpu=False)
-        debug_print("✅ Model loaded successfully")
+        debug_print(" Model loaded successfully")
         
         # Generate speech with voice cloning
         debug_print(f"🎙️ Generating speech for {len(text)} characters...")
@@ -62,12 +62,12 @@ def generate_narration(text, speaker_wav_path, output_path):
             speaker_wav=speaker_wav_path,
             language="en"
         )
-        debug_print("✅ tts_to_file completed")
+        debug_print(" tts_to_file completed")
         
         # Verify file was created
         if os.path.exists(output_path):
             file_size = os.path.getsize(output_path)
-            debug_print(f"✅ Audio generated: {output_path} ({file_size:,} bytes)")
+            debug_print(f" Audio generated: {output_path} ({file_size:,} bytes)")
             print(output_path, flush=True)  # Java reads this
             return output_path
         else:
@@ -78,13 +78,13 @@ def generate_narration(text, speaker_wav_path, output_path):
                 with open(test_file, 'w') as f:
                     f.write("test")
                 os.remove(test_file)
-                debug_print("✅ Directory is writable")
+                debug_print(" Directory is writable")
             except Exception as e:
-                debug_print(f"❌ Cannot write to directory: {e}")
+                debug_print(f" Cannot write to directory: {e}")
             return None
         
     except Exception as e:
-        debug_print(f"❌ ERROR: {str(e)}")
+        debug_print(f" ERROR: {str(e)}")
         debug_print("Traceback:")
         traceback.print_exc(file=sys.stderr)
         return None

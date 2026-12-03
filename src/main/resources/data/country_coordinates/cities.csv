@@ -1,0 +1,76 @@
+name,latitude,longitude,type
+London,51.5074,-0.1278,capital
+Paris,48.8566,2.3522,capital
+Berlin,52.5200,13.4050,capital
+Moscow,55.7558,37.6173,capital
+Beijing,39.9042,116.4074,capital
+Tokyo,35.6762,139.6503,capital
+New Delhi,28.6139,77.2090,capital
+Washington DC,38.9072,-77.0369,capital
+Ottawa,45.4215,-75.6972,capital
+Brasilia,-15.7975,-47.8919,capital
+Canberra,-35.2809,149.1300,capital
+Pretoria,-25.7461,28.1881,capital
+Cairo,30.0444,31.2357,capital
+Nairobi,-1.2921,36.8219,capital
+Jakarta,-6.2088,106.8456,capital
+Bangkok,13.7563,100.5018,capital
+Riyadh,24.7136,46.6753,capital
+Ankara,39.9334,32.8597,capital
+Buenos Aires,-34.6037,-58.3816,capital
+Lima,-12.0464,-77.0428,capital
+Bogota,4.7110,-74.0721,capital
+Santiago,-33.4489,-70.6693,capital
+Mexico City,19.4326,-99.1332,capital
+Rabat,34.0209,-6.8416,capital
+Accra,5.5600,-0.2057,capital
+Addis Ababa,9.0320,38.7469,capital
+Algiers,36.7372,3.0863,capital
+Abuja,9.0765,7.3986,capital
+Kinshasa,-4.3217,15.3222,capital
+Khartoum,15.5007,32.5599,capital
+New York,40.7128,-74.0060,major
+Los Angeles,34.0522,-118.2437,major
+Chicago,41.8781,-87.6298,major
+Miami,25.7617,-80.1918,major
+Houston,29.7604,-95.3698,major
+New Orleans,29.9511,-90.0715,major
+Sao Paulo,-23.5505,-46.6333,major
+Lagos,6.5244,3.3792,major
+Johannesburg,-26.2041,28.0473,major
+Cape Town,-33.9249,18.4241,major
+Mumbai,19.0760,72.8777,major
+Kolkata,22.5726,88.3639,major
+Dhaka,23.8103,90.4125,major
+Karachi,24.8607,67.0011,major
+Shanghai,31.2304,121.4737,major
+Osaka,34.6937,135.5023,major
+Seoul,37.5665,126.9780,major
+Manila,14.5995,120.9842,major
+Sydney,-33.8688,151.2093,major
+Auckland,-36.8509,174.7645,major
+Venice,45.4408,12.3155,major
+Amsterdam,52.3676,4.9041,major
+Istanbul,41.0082,28.9784,major
+Dubai,25.2048,55.2708,major
+Singapore,1.3521,103.8198,major
+Kuala Lumpur,3.1390,101.6869,major
+Ho Chi Minh City,10.8231,106.6297,major
+Taipei,25.0330,121.5654,major
+Osaka,34.6937,135.5023,major
+Chennai,13.0827,80.2707,major
+Maldives Male,4.1755,73.5093,major
+Tuvalu Funafuti,-8.5211,179.1962,major
+Arctic Station,75.0,0.0,station
+Antarctic Base,-80.0,0.0,station
+Mauna Loa CO2,19.4794,-155.6028,station
+Amazon Basin,-3.4653,-62.2159,station
+Congo Basin,-0.2280,23.6571,station
+Borneo,0.9619,114.5548,station
+Mekong Delta,10.0452,105.7469,station
+Cerrado Brazil,-15.0,-47.0,station
+Russian Taiga,60.0,100.0,station
+Mid Pacific,0.0,-160.0,station
+Indian Ocean,-10.0,80.0,station
+North Atlantic,60.0,-40.0,station
+Southern Ocean,-60.0,170.0,station

@@ -30,7 +30,7 @@ public class ModelExplanationImGui {
         
         ImBoolean isOpen = new ImBoolean(true);
         
-        if (ImGui.begin("🤖 Model Explanation", isOpen, ImGuiWindowFlags.None)) {
+        if (ImGui.begin(" Model Explanation", isOpen, ImGuiWindowFlags.None)) {
             
             // Title
             ImGui.textColored(0.3f, 0.8f, 1.0f, 1.0f, "MODEL CONTRIBUTIONS");

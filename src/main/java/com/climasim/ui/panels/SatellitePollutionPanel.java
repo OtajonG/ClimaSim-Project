@@ -27,7 +27,7 @@ public class SatellitePollutionPanel {
     
     public SatellitePollutionPanel(StateManager stateManager) {
         this.stateManager = stateManager;
-        System.out.println("✅ SatellitePollutionPanel initialized");
+        System.out.println(" SatellitePollutionPanel initialized");
     }
     
     /**
@@ -47,7 +47,7 @@ public class SatellitePollutionPanel {
         ImGui.setNextWindowSize(340, 420);
         ImGui.setNextWindowBgAlpha(0.85f);
         
-        if (ImGui.begin("🛰️ Aerospace Pollution", imgui.flag.ImGuiWindowFlags.NoResize)) {
+        if (ImGui.begin(" Aerospace Pollution", imgui.flag.ImGuiWindowFlags.NoResize)) {
             
             ImGui.textColored(0.6f, 0.8f, 1.0f, 1.0f, "Space Environment Status");
             ImGui.separator();
@@ -77,7 +77,7 @@ public class SatellitePollutionPanel {
             ImGui.textColored(1.0f, 1.0f, 0.6f, 1.0f, "Display Options");
             ImGui.spacing();
             
-            ImGui.checkbox("🛰️ Active Satellites", showActiveSatellites);
+            ImGui.checkbox(" Active Satellites", showActiveSatellites);
             if (showActiveSatellites.get()) {
                 ImGui.indent(20.0f);
                 ImGui.bulletText("Communication");
@@ -89,7 +89,7 @@ public class SatellitePollutionPanel {
             
             ImGui.spacing();
             
-            ImGui.checkbox("💥 Space Debris", showDebris);
+            ImGui.checkbox(" Space Debris", showDebris);
             if (showDebris.get()) {
                 ImGui.indent(20.0f);
                 ImGui.bulletText("Dead satellites");
@@ -101,14 +101,14 @@ public class SatellitePollutionPanel {
             
             ImGui.spacing();
             
-            ImGui.checkbox("⭕ Orbital Paths", showOrbits);
+            ImGui.checkbox(" Orbital Paths", showOrbits);
             
             ImGui.spacing();
             ImGui.separator();
             ImGui.spacing();
             
             // === ENVIRONMENTAL IMPACT ===
-            ImGui.textColored(1.0f, 0.7f, 0.4f, 1.0f, "⚠️ Environmental Impact");
+            ImGui.textColored(1.0f, 0.7f, 0.4f, 1.0f, " Environmental Impact");
             ImGui.spacing();
             
             ImGui.bulletText("Collision risk increasing");
@@ -124,12 +124,12 @@ public class SatellitePollutionPanel {
                 100, 250, 500, 1200, 2500, 5000, 8000, 12000, 18000, 34000
             };
             
-            ImGui.text("📈 Debris Growth (1960-2025)");
+            ImGui.text(" Debris Growth (1960-2025)");
             ImGui.plotLines("##debrischart", debrisGrowth, debrisGrowth.length, 
                            0, "", 0, 35000, 300, 80);
             
             ImGui.spacing();
-            ImGui.textWrapped("💡 Space debris poses risks to active satellites and future space missions. Mitigation efforts are crucial.");
+            ImGui.textWrapped(" Space debris poses risks to active satellites and future space missions. Mitigation efforts are crucial.");
         }
         ImGui.end();
     }

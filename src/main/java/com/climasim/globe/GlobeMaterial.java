@@ -1,18 +1,40 @@
 package com.climasim.globe;
 
-import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL13;
-import org.lwjgl.stb.STBImage;
-import org.lwjgl.opengl.GL30;
-import org.lwjgl.system.MemoryStack;
-
 import java.nio.ByteBuffer;
+import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
-import static org.lwjgl.opengl.GL30.*;
 
-import static org.lwjgl.opengl.GL11.*;
-import static org.lwjgl.opengl.GL13.*;
-
+import org.lwjgl.opengl.GL11;
+import static org.lwjgl.opengl.GL11.GL_LINEAR;
+import static org.lwjgl.opengl.GL11.GL_LINEAR_MIPMAP_LINEAR;
+import static org.lwjgl.opengl.GL11.GL_RED;
+import static org.lwjgl.opengl.GL11.GL_REPEAT;
+import static org.lwjgl.opengl.GL11.GL_RGB;
+import static org.lwjgl.opengl.GL11.GL_RGBA;
+import static org.lwjgl.opengl.GL11.GL_TEXTURE_2D;
+import static org.lwjgl.opengl.GL11.GL_TEXTURE_MAG_FILTER;
+import static org.lwjgl.opengl.GL11.GL_TEXTURE_MIN_FILTER;
+import static org.lwjgl.opengl.GL11.GL_TEXTURE_WRAP_S;
+import static org.lwjgl.opengl.GL11.GL_TEXTURE_WRAP_T;
+import static org.lwjgl.opengl.GL11.GL_UNSIGNED_BYTE;
+import static org.lwjgl.opengl.GL11.glBindTexture;
+import static org.lwjgl.opengl.GL11.glDeleteTextures;
+import static org.lwjgl.opengl.GL11.glGenTextures;
+import static org.lwjgl.opengl.GL11.glTexImage2D;
+import static org.lwjgl.opengl.GL11.glTexParameterf;
+import static org.lwjgl.opengl.GL11.glTexParameteri;
+import static org.lwjgl.opengl.GL12.GL_CLAMP_TO_EDGE;
+import static org.lwjgl.opengl.GL13.GL_TEXTURE0;
+import static org.lwjgl.opengl.GL13.GL_TEXTURE1;
+import static org.lwjgl.opengl.GL13.GL_TEXTURE2;
+import static org.lwjgl.opengl.GL13.GL_TEXTURE3;
+import static org.lwjgl.opengl.GL13.GL_TEXTURE4;
+import static org.lwjgl.opengl.GL13.GL_TEXTURE5;
+import static org.lwjgl.opengl.GL13.GL_TEXTURE6;
+import static org.lwjgl.opengl.GL13.glActiveTexture;
+import static org.lwjgl.opengl.GL30.glGenerateMipmap;
+import org.lwjgl.stb.STBImage;
+import org.lwjgl.system.MemoryStack;
 /**
  * Material system for loading and managing real Earth satellite textures
  */
@@ -55,6 +77,9 @@ public class GlobeMaterial {
             dayTextureId = loadTexture(DAY_TEXTURE_PATH, "day texture (Blue Marble satellite imagery)");
             nightTextureId = loadTexture(NIGHT_TEXTURE_PATH, "night lights texture");
             cloudsTextureId = loadTexture(CLOUDS_TEXTURE_PATH, "cloud cover texture");
+            // Override T wrap for clouds — multi-scale sampling needs REPEAT not CLAMP
+            glBindTexture(GL_TEXTURE_2D, cloudsTextureId);
+            glBindTexture(GL_TEXTURE_2D, 0);
             normalTextureId = loadTexture(NORMAL_TEXTURE_PATH, "elevation normal map");
             specularTextureId = loadTexture(SPECULAR_TEXTURE_PATH, "water/land specular map");
 
@@ -81,6 +106,7 @@ public class GlobeMaterial {
             IntBuffer channels = stack.mallocInt(1);
 
             // Load image data
+            
             ByteBuffer imageData = STBImage.stbi_load(path, width, height, channels, 0);
             if (imageData == null) {
                 throw new RuntimeException("Failed to load texture: " + STBImage.stbi_failure_reason());
@@ -117,7 +143,14 @@ public class GlobeMaterial {
 
             // Generate mipmaps for better quality at distance
             glGenerateMipmap(GL_TEXTURE_2D);
-
+            // Add after glGenerateMipmap(GL_TEXTURE_2D):
+            FloatBuffer buf = org.lwjgl.system.MemoryUtil.memAllocFloat(1);
+            GL11.glGetFloatv(0x84FF, buf); // GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT
+            float aniso = Math.min(buf.get(0), 8.0f);
+            org.lwjgl.system.MemoryUtil.memFree(buf);
+            if (aniso > 1.0f){
+                glTexParameterf(GL_TEXTURE_2D, 0x84FE, aniso);
+            }
             // Cleanup
             STBImage.stbi_image_free(imageData);
             glBindTexture(GL_TEXTURE_2D, 0);
@@ -479,6 +512,14 @@ public class GlobeMaterial {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
         glGenerateMipmap(GL_TEXTURE_2D);
+        // Add after glGenerateMipmap(GL_TEXTURE_2D):
+        FloatBuffer buf = org.lwjgl.system.MemoryUtil.memAllocFloat(1);
+        GL11.glGetFloatv(0x84FF, buf); // GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT
+        float aniso = Math.min(buf.get(0), 8.0f);
+        org.lwjgl.system.MemoryUtil.memFree(buf);
+        if (aniso > 1.0f){
+            glTexParameterf(GL_TEXTURE_2D, 0x84FE, aniso);
+        }
         glBindTexture(GL_TEXTURE_2D, 0);
 
         System.out.println("Created realistic fallback " + description + " texture (" + size + "x" + size + ")");
@@ -524,12 +565,7 @@ public class GlobeMaterial {
         glBindTexture(GL_TEXTURE_2D, vegetationTextureId);
         shader.setInt("vegetationTexture", 6);
 
-        // Set climate parameters
-        shader.setFloat("temperatureChange", temperatureChange);
         shader.setFloat("iceCapReduction", iceCapReduction);
-        shader.setFloat("forestLoss", forestLoss);
-        shader.setFloat("oceanAcidification", oceanAcidification);
-        shader.setFloat("pollutionLevel", pollutionLevel);
     }
 
     public void unbind() {

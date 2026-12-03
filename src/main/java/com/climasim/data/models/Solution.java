@@ -23,6 +23,13 @@ public class Solution {
     private String classification;
     private String mode;
     private String sector;
+    private String cluster;
+    private java.util.List<String> climateAdaptationBenefits = new java.util.ArrayList<>();
+
+    public void setCluster(String cluster) { this.cluster = cluster; }
+    public String getCluster() { return cluster; }
+    public void setClimateAdaptationBenefits(java.util.List<String> b) { this.climateAdaptationBenefits = b; }
+    public java.util.List<String> getClimateAdaptationBenefits() { return climateAdaptationBenefits; }
 
     // Add these setter methods
     public void setGhgReductionLow(double ghgReductionLow) {

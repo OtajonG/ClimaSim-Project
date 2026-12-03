@@ -41,7 +41,7 @@ public class SkyboxRenderer {
         
         createShader();
         generateSphere();
-        System.out.println("✅ SkyboxRenderer initialized" + 
+        System.out.println(" SkyboxRenderer initialized" + 
                           (textureLoaded ? " (Milky Way texture)" : " (fallback gradient)"));
     }
 
@@ -246,7 +246,7 @@ public class SkyboxRenderer {
             glUniformMatrix4fv(uViewProjection, false, buf);
         }
         glUniform1i(uTextureSampler, 0);
-        glUniform1f(uBrightness, 1.5f);  // ✅ Brighten stars
+        glUniform1f(uBrightness, 0.25f);  // ✅ Brighten stars
 
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, texture);

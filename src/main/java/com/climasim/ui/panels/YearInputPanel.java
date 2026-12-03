@@ -46,7 +46,7 @@ public class YearInputPanel {
         ImGui.setNextWindowSize(500, 200);
 
         if (ImGui.begin("Climate Timeline Simulation", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove)) {
-            ImGui.text("⏯️ Climate Change Timeline (1980-2050)");
+            ImGui.text("⏯ Climate Change Timeline (1980-2050)");
             ImGui.separator();
 
             ImGui.text("Current Year: " + currentYear.get());
@@ -58,12 +58,12 @@ public class YearInputPanel {
 
             ImGui.spacing();
 
-            if (ImGui.button(isPlaying ? "⏸️ Pause" : "▶️ Play", 80, 30)) {
+            if (ImGui.button(isPlaying ? "⏸ Pause" : "▶ Play", 80, 30)) {
                 isPlaying = !isPlaying;
             }
 
             ImGui.sameLine();
-            if (ImGui.button("⏹️ Stop", 60, 30)) {
+            if (ImGui.button("⏹ Stop", 60, 30)) {
                 isPlaying = false;
                 currentYear.set(1980);
                 stateManager.setSelectedYear(1980);
@@ -71,7 +71,7 @@ public class YearInputPanel {
             }
 
             ImGui.sameLine();
-            if (ImGui.button("⏭️ End", 60, 30)) {
+            if (ImGui.button("⏭ End", 60, 30)) {
                 currentYear.set(2050);
                 stateManager.setSelectedYear(2050);
                 isPlaying = false;
@@ -98,19 +98,19 @@ public class YearInputPanel {
 
             if (data != null) {
                 // REAL DATA from loaded files
-                ImGui.text("🌡️ Global Temperature Anomaly: " + 
+                ImGui.text(" Global Temperature Anomaly: " + 
                     String.format("%+.2f°C", data.getTemperatureAnomaly()));
-                ImGui.text("🏭 CO2 Levels: " + 
+                ImGui.text(" CO2 Levels: " + 
                     String.format("%.1f ppm", data.getCo2Level()));
-                ImGui.text("🌊 Sea Level Rise: +" + 
+                ImGui.text(" Sea Level Rise: +" + 
                     String.format("%.1f mm", data.getSeaLevelChange()));
-                ImGui.text("🌳 Forest Cover: " + 
+                ImGui.text(" Forest Cover: " + 
                     String.format("%.1f million ha", data.getGlobalForestCover()));
-                ImGui.text("🧊 Arctic Ice Extent: " + 
+                ImGui.text(" Arctic Ice Extent: " + 
                     String.format("%.1f million km²", data.getArcticIceExtent()));
-                ImGui.text("🐚 Ocean pH: " + 
+                ImGui.text(" Ocean pH: " + 
                     String.format("%.3f", data.getOceanPH()));
-                ImGui.text("⛈️ Extreme Weather Events: " + 
+                ImGui.text(" Extreme Weather Events: " + 
                     data.getExtremeWeatherEvents());
 
                 ImGui.spacing();
@@ -139,12 +139,12 @@ public class YearInputPanel {
                 
                 // Show summary if available
                 if (data.getSummary() != null && !data.getSummary().isEmpty()) {
-                    ImGui.textWrapped("📝 " + data.getSummary());
+                    ImGui.textWrapped(" " + data.getSummary());
                 }
                 
             } else {
                 // Show loading state - NO FAKE DATA
-                ImGui.textColored(1.0f, 0.8f, 0.2f, 1.0f, "⚠️ Loading climate data...");
+                ImGui.textColored(1.0f, 0.8f, 0.2f, 1.0f, " Loading climate data...");
                 ImGui.text("Please wait while data loads from:");
                 ImGui.bulletText("NASA GISTEMP (temperature)");
                 ImGui.bulletText("NOAA Mauna Loa (CO₂)");
@@ -153,9 +153,9 @@ public class YearInputPanel {
                 ImGui.bulletText("NSIDC (Arctic ice)");
                 
                 if (dataManager.isLoading()) {
-                    ImGui.textColored(0.5f, 0.8f, 1.0f, 1.0f, "⏳ Loading...");
+                    ImGui.textColored(0.5f, 0.8f, 1.0f, 1.0f, " Loading...");
                 } else if (!dataManager.isDataLoaded()) {
-                    ImGui.textColored(1.0f, 0.5f, 0.5f, 1.0f, "❌ Failed to load data");
+                    ImGui.textColored(1.0f, 0.5f, 0.5f, 1.0f, " Failed to load data");
                     if (ImGui.button("Retry")) {
                         dataManager.refreshData();
                     }

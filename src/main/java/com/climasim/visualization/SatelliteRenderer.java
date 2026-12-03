@@ -66,7 +66,17 @@ public class SatelliteRenderer {
     private final PointShader        pointShader;
     private final TexturedQuadShader texturedShader;
 
-    private static final int   MAX_SATELLITES = 60;
+    // Real-world active-satellite population (~2024, order of magnitude from
+    // public catalogs such as the UCS Satellite Database / Space-Track) is
+    // roughly LEO 85%, MEO 3%, GEO 12% — LEO is now dominated by mega-
+    // constellations like Starlink, MEO by the four GNSS constellations
+    // (GPS/GLONASS/Galileo/BeiDou), and GEO by comms/weather/relay birds.
+    // 60 satellites can't reproduce that ratio and still show a MEO or GEO
+    // shell (85/3/12 of 60 rounds MEO down to ~2 satellites total). Bumping
+    // the budget to 300 keeps every named shell visibly populated while still
+    // being trivial for point/quad rendering. Tune this single constant if
+    // you want it sparser or denser — nothing else needs to change.
+    private static final int   MAX_SATELLITES = 300;
     private static final int   MAX_DEBRIS     = 150;
     private static final int   TRAIL_POINTS   = 30;
     private static final int   MAX_TRAILS     = 8;
@@ -182,12 +192,20 @@ public class SatelliteRenderer {
     // ORBITAL DATA GENERATION — realistic shells
     // =========================================================================
     private void generateOrbitalData() {
-        // Distribute MAX_SATELLITES across shells proportionally
-        // LEO gets ~60%, MEO ~25%, GEO ~15%
-        int[] shellCounts = { 6, 7, 7, 6, 6, 4,   // LEO shells (36 total)
-                              5, 5, 5,               // MEO shells (15 total)
-                              5, 4 };                // GEO shells (9 total)
-        // Total = 60 = MAX_SATELLITES
+        // Distribute MAX_SATELLITES across shells to roughly match the real-world
+        // active-satellite population (~2024): LEO ~85%, MEO ~3%, GEO ~12%.
+        // Within LEO, weight is skewed toward the 53°/97.6° planes because
+        // that's where Starlink + most sun-synchronous earth-observation
+        // traffic actually sits. Within MEO, the three GNSS constellations
+        // (GPS/Galileo/GLONASS) get roughly equal shares, matching their
+        // real constellation sizes (~30 each). Within GEO, the belt itself
+        // holds the vast majority of geostationary birds.
+        int[] shellCounts = {  13, 140,  51,  20,  18,  13,   // LEO shells (255 total = 85%)
+                                 3,   3,   3,                  // MEO shells (9 total = 3%)
+                                30,   6 };                     // GEO shells (36 total = 12%)
+        // Total = 255 + 9 + 36 = 300 = MAX_SATELLITES
+        // (must always sum to exactly MAX_SATELLITES, or trailing slots in
+        // the satellites[] array are left null and NPE later in updateForYear)
 
         int satIdx = 0;
         for (int shell = 0; shell < ORBITAL_SHELLS.length && satIdx < MAX_SATELLITES; shell++) {
@@ -204,8 +222,9 @@ public class SatelliteRenderer {
             for (int k = 0; k < countInShell && satIdx < MAX_SATELLITES; k++) {
                 SatelliteData sat = new SatelliteData();
                 sat.radius     = radius + rng.nextFloat() * 0.03f; // tiny variation
-                sat.speed      = speed  + rng.nextFloat() * 0.05f;
-                sat.inclination = incRad + (float)(rng.nextGaussian() * 0.05); // slight variation
+                sat.speed = speed * (1.0f + rng.nextFloat() * 0.05f); // relative, not absolute jitter
+                float inclinationJitter = (shell >= 9) ? 0.005f : 0.05f; // GEO stays nearly flat
+                sat.inclination = incRad + (float)(rng.nextGaussian() * inclinationJitter);
                 // Spread RAAN across 360 degrees for the shell
                 sat.longitude  = (float)(2.0 * Math.PI * k / countInShell)
                                  + rng.nextFloat() * 0.3f;
@@ -241,8 +260,14 @@ public class SatelliteRenderer {
      * Orbit is in the XZ plane, then rotated by inclination around X axis,
      * then rotated by RAAN (longitude) around Y axis.
      */
+    private float earthRotationSpeedRad = (float) Math.toRadians(15.0f); // ~Earth's real sidereal rate scaled to match your sim's day length
     private Vector3f computeSatellitePosition(SatelliteData sat, float t) {
-        float angle = sat.phase + sat.speed * t;
+        float angle;
+        if (sat.shellIndex >= 9) { // GEO shells
+            angle = sat.phase + earthRotationSpeedRad * t; // locked to Earth's spin, not its own Kepler speed
+        } else {
+            angle = sat.phase + sat.speed * t;
+        }
 
         // Position in orbital plane (XZ)
         float xOrb =  sat.radius * (float) Math.cos(angle);
@@ -578,7 +603,7 @@ public class SatelliteRenderer {
         pointShader.use();
         pointShader.setView(view);
         pointShader.setProjection(proj);
-        pointShader.setModel(new Matrix4f());
+        
         pointShader.setPointSize(5f);
         pointShader.setGlowFactor(0.5f);
 
@@ -618,7 +643,7 @@ public class SatelliteRenderer {
         pointShader.use();
         pointShader.setView(view);
         pointShader.setProjection(proj);
-        pointShader.setModel(new Matrix4f());
+        
         pointShader.setPointSize(2.5f);
         pointShader.setGlowFactor(0.2f);
 
@@ -656,7 +681,7 @@ public class SatelliteRenderer {
         pointShader.use();
         pointShader.setView(view);
         pointShader.setProjection(proj);
-        pointShader.setModel(new Matrix4f());
+        
         pointShader.setPointSize(3.5f);
         pointShader.setGlowFactor(0.45f);
 
@@ -703,7 +728,6 @@ public class SatelliteRenderer {
         pointShader.use();
         pointShader.setView(view);
         pointShader.setProjection(proj);
-        pointShader.setModel(new Matrix4f());
         pointShader.setPointSize(2f);
         pointShader.setGlowFactor(0f);
 

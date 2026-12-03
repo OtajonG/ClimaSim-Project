@@ -157,14 +157,6 @@ public class PointShader {
         glUseProgram(0);
     }
 
-    public void setModel(Matrix4f m) {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            FloatBuffer buf = stack.mallocFloat(16);
-            m.get(buf);
-            glUniformMatrix4fv(uModel, false, buf);
-        }
-    }
-
     public void setView(Matrix4f m) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             FloatBuffer buf = stack.mallocFloat(16);
@@ -193,8 +185,6 @@ public class PointShader {
         glDeleteProgram(shaderProgram);
         System.out.println("PointShader cleaned up");
     }
-    // ✅ ADD THESE METHODS TO PointShader.java (after setGlowFactor method)
-
     /**
      * Set a generic Matrix4f uniform by name
      */

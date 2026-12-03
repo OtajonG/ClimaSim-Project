@@ -152,7 +152,7 @@ public class TemperatureVisualizationPanel {
             ImGui.text("Statistics:");
             ImGui.text("Active Regions: " + heatMap.getParticleCount());
             
-            // ✅ FIXED: Show actual temperature range from real data
+            //  FIXED: Show actual temperature range from real data
             ImGui.text(String.format("Temperature Change Range: %+.2f°C to %+.2f°C", 
                 minTempChange, maxTempChange));
             
@@ -163,7 +163,7 @@ public class TemperatureVisualizationPanel {
             }
             
         } catch (Exception e) {
-            System.err.println("⚠️ ImGui error: " + e.getMessage());
+            System.err.println(" ImGui error: " + e.getMessage());
             e.printStackTrace();
         }
     }
@@ -208,7 +208,7 @@ public class TemperatureVisualizationPanel {
             
             ImGui.end();
         } catch (Exception e) {
-            System.err.println("⚠️ Data panel error: " + e.getMessage());
+            System.err.println(" Data panel error: " + e.getMessage());
         }
     }
     

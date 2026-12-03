@@ -184,6 +184,7 @@ public class PlanetViewPanel {
     }
 
     private void selectMoon() {
+        if (blackHoleActive) onBlackHoleToggle(false);
         selectedPlanetIndex = -1;
         viewingEarth = false;
         viewingMoon = true;
@@ -195,6 +196,7 @@ public class PlanetViewPanel {
     }
 
     private void selectPlanet(int index) {
+        if (blackHoleActive) onBlackHoleToggle(false);
         selectedPlanetIndex = index;
         viewingEarth = false;
         viewingMoon = false;
@@ -209,6 +211,7 @@ public class PlanetViewPanel {
     }
 
     private void selectEarth() {
+        if (blackHoleActive) onBlackHoleToggle(false); // actually stop the journey, not just the UI flag
         selectedPlanetIndex = -1;
         viewingEarth = true;
         viewingMoon = false;
@@ -243,6 +246,12 @@ public class PlanetViewPanel {
 
         float t = smoothStep(animProgress);
 
+        // FIX: re-fetch the live position every tick instead of flying toward a
+        // spot frozen at click-time. Planets keep moving during the flight, so the
+        // old code caused a visible snap right as tracking took over afterward.
+        Vector3f liveTarget = getCurrentTrackedPosition();
+        if (liveTarget != null) animTargetPos.set(liveTarget);
+
         float dist = animStartDist + (animTargetDist - animStartDist) * t;
         camera.setDistance(dist);
 
@@ -250,6 +259,14 @@ public class PlanetViewPanel {
         float py = animStartPos.y + (animTargetPos.y - animStartPos.y) * t;
         float pz = animStartPos.z + (animTargetPos.z - animStartPos.z) * t;
         camera.setPanOffset(px, py, pz);
+    }
+
+    // NEW helper — add anywhere in the class
+    private Vector3f getCurrentTrackedPosition() {
+        if (viewingMoon)              return celestialRenderer.getMoonPosition();
+        if (selectedPlanetIndex >= 0) return celestialRenderer.getPlanetPosition(selectedPlanetIndex);
+        if (viewingEarth)             return celestialRenderer.getEarthPosition();
+        return null;
     }
 
     private void trackSelectedPlanet() {

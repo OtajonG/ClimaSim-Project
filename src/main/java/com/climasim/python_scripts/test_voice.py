@@ -18,9 +18,9 @@ def test_tts():
     try:
         tts = TTS(model_name="tts_models/multilingual/multi-dataset/xtts_v2", 
                   gpu=False)
-        print("✅ Model loaded successfully!")
+        print(" Model loaded successfully!")
     except Exception as e:
-        print(f"❌ Failed to load model: {e}")
+        print(f" Failed to load model: {e}")
         return False
     
     # Test 2: Check voice sample
@@ -28,10 +28,10 @@ def test_tts():
     voice_sample = input("Enter path to your voice sample WAV file: ").strip()
     
     if not os.path.exists(voice_sample):
-        print(f"❌ Voice sample not found: {voice_sample}")
+        print(f" Voice sample not found: {voice_sample}")
         return False
     
-    print("✅ Voice sample found!")
+    print(" Voice sample found!")
     
     # Test 3: Generate test narration
     print("\n[3/3] Generating test narration...")
@@ -45,7 +45,7 @@ def test_tts():
             speaker_wav=voice_sample,
             language="en"
         )
-        print(f"✅ Test narration generated: {output_file}")
+        print(f" Test narration generated: {output_file}")
         print(f"   You can play this file to hear the voice!")
         
         # Check file size
@@ -59,11 +59,11 @@ def test_tts():
             print("=" * 60)
             return True
         else:
-            print("⚠️  File seems too small, might be an error")
+            print("  File seems too small, might be an error")
             return False
             
     except Exception as e:
-        print(f"❌ Failed to generate narration: {e}")
+        print(f" Failed to generate narration: {e}")
         return False
 
 if __name__ == "__main__":

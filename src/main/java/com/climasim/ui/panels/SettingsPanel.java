@@ -31,12 +31,12 @@ public class SettingsPanel {
         ImGui.setNextWindowSize(600, 500);
 
         if (ImGui.begin("ClimaSim Settings", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove)) {
-            ImGui.text("⚙️ Application Settings");
+            ImGui.text(" Application Settings");
             ImGui.separator();
             ImGui.spacing();
 
             // Graphics Settings
-            if (ImGui.collapsingHeader("🎮 Graphics Settings")) {
+            if (ImGui.collapsingHeader(" Graphics Settings")) {
                 ImGui.text("Globe Quality:");
                 if (ImGui.sliderFloat("##quality", globeQuality.getData(), 0.5f, 2.0f, "%.1fx")) {
                     // Update globe quality
@@ -54,7 +54,7 @@ public class SettingsPanel {
             }
 
             // UI Settings
-            if (ImGui.collapsingHeader("🖥️ Interface Settings")) {
+            if (ImGui.collapsingHeader(" Interface Settings")) {
                 ImGui.text("UI Scale:");
                 if (ImGui.sliderFloat("##uiscale", uiScale.getData(), 0.8f, 1.5f, "%.1fx")) {
                     // Update UI scale
@@ -74,7 +74,7 @@ public class SettingsPanel {
             }
 
             // Data Settings
-            if (ImGui.collapsingHeader("📊 Data Settings")) {
+            if (ImGui.collapsingHeader(" Data Settings")) {
                 ImGui.text("Climate Data Sources:");
                 ImGui.text("• NASA Climate Data");
                 ImGui.text("• NOAA Weather Records");
@@ -93,7 +93,7 @@ public class SettingsPanel {
             }
 
             // About
-            if (ImGui.collapsingHeader("ℹ️ About ClimaSim")) {
+            if (ImGui.collapsingHeader(" About ClimaSim")) {
                 ImGui.text("ClimaSim v1.0.0");
                 ImGui.text("Interactive Climate Visualization Platform");
                 ImGui.spacing();
@@ -115,7 +115,7 @@ public class SettingsPanel {
             ImGui.spacing();
 
             // Navigation buttons
-            if (ImGui.button("💾 Save Settings", 150, 35)) {
+            if (ImGui.button(" Save Settings", 150, 35)) {
                 // Save settings to file
                 ImGui.openPopup("Settings Saved");
             }
@@ -129,7 +129,7 @@ public class SettingsPanel {
 
             // Save confirmation popup
             if (ImGui.beginPopupModal("Settings Saved", ImGuiWindowFlags.AlwaysAutoResize)) {
-                ImGui.text("✅ Settings saved successfully!");
+                ImGui.text(" Settings saved successfully!");
                 if (ImGui.button("OK", 120, 30)) {
                     ImGui.closeCurrentPopup();
                 }

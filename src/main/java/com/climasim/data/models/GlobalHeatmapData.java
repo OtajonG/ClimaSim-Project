@@ -3,6 +3,8 @@ package com.climasim.data.models;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.climasim.visualization.ClimateColorScale;
+
 /**
  * Represents heatmap visualization data for a specific year
  */
@@ -56,23 +58,14 @@ public class GlobalHeatmapData {
             this.longitude = lon;
             this.temperature = temp;
             this.temperatureChange = tempChange;
-            this.color = calculateColor(tempChange);
+            this.color = ClimateColorScale.temperatureToHex((float) tempChange);
         }
         
         /**
          * Calculate color based on temperature change
          * Blue → White → Yellow → Orange → Red → Dark Red
          */
-        private String calculateColor(double change) {
-            if (change < 0.3) return "#E0F0FF"; // Light Blue (minimal change)
-            if (change < 0.6) return "#FFFFCC"; // Light Yellow
-            if (change < 1.0) return "#FFFF00"; // Yellow
-            if (change < 1.5) return "#FFA500"; // Orange
-            if (change < 2.0) return "#FF4500"; // Orange-Red
-            if (change < 2.5) return "#FF0000"; // Red
-            if (change < 3.0) return "#CC0000"; // Dark Red
-            return "#8B0000"; // Very Dark Red (extreme)
-        }
+        
         
         // Getters and Setters
         public String getName() { return name; }
@@ -90,7 +83,7 @@ public class GlobalHeatmapData {
         public double getTemperatureChange() { return temperatureChange; }
         public void setTemperatureChange(double change) { 
             this.temperatureChange = change;
-            this.color = calculateColor(change); // Recalculate color
+            this.color = ClimateColorScale.temperatureToHex((float) change); // ✓ use `change`, not `tempChange`
         }
         
         public String getColor() { return color; }

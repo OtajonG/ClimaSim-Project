@@ -81,7 +81,7 @@ public class DeforestationData {
             }
             reader.close();
             
-            System.out.println("✅ Loaded global forest area: " + forestAreaByYear.size() + " years");
+            System.out.println(" Loaded global forest area: " + forestAreaByYear.size() + " years");
             
         } catch (Exception e) {
             System.err.println("Failed to load global forest area: " + e.getMessage());
@@ -140,7 +140,7 @@ public class DeforestationData {
             }
             reader.close();
             
-            System.out.println("✅ Loaded country loss data: " + countryLossByYear.size() + " countries");
+            System.out.println(" Loaded country loss data: " + countryLossByYear.size() + " countries");
             
         } catch (Exception e) {
             System.err.println("Failed to load country loss data: " + e.getMessage());
@@ -197,7 +197,7 @@ public class DeforestationData {
             }
             reader.close();
             
-            System.out.println("✅ Loaded Amazon alerts: " + amazonAlerts.size() + " records");
+            System.out.println(" Loaded Amazon alerts: " + amazonAlerts.size() + " records");
             
         } catch (Exception e) {
             System.err.println("Failed to load Amazon alerts: " + e.getMessage());
