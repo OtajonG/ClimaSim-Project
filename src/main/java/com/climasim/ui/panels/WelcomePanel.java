@@ -3,6 +3,7 @@ package com.climasim.ui.panels;
 import com.climasim.state.AppState;
 import com.climasim.state.StateManager;
 import com.climasim.ui.UIManager;
+import com.climasim.ui.UILayoutManager;
 
 import imgui.ImDrawList;
 import imgui.ImGui;
@@ -49,8 +50,8 @@ public class WelcomePanel {
         { "FORESTS",   0.2f, 0.75f, 0.2f,  "deforestation",   "forest",      ICON_TREE,         "-17%"    },
         { "SEA LEVEL", 0.1f, 0.55f, 1.0f,  "sea_level",       "sea_level",   ICON_WAVES,        "+101mm"  },
         { "WEATHER",   1.0f, 0.55f, 0.0f,  "extreme_weather", "disasters",   ICON_LIGHTNING,    "443/yr"  },
-        { "ARCTIC",    0.4f, 0.85f, 1.0f,  "arctic_ice",      null,          ICON_SNOWFLAKE,    "-13%/dec"},
-        { "OCEAN pH",  0.5f, 0.2f,  0.9f,  "ocean_acid",      "co2",         ICON_BUBBLES,      "-0.1"    },
+        { "ARCTIC",    0.4f, 0.85f, 1.0f,  "arctic_ice",      "temperature", ICON_SNOWFLAKE,    "-13%/dec"},
+        { "OCEAN pH",  0.5f, 0.2f,  0.9f,  "ocean_acid",      "ocean_ph",   ICON_BUBBLES,      "-0.1"    },
     };
 
     public WelcomePanel(StateManager stateManager) {
@@ -61,22 +62,16 @@ public class WelcomePanel {
         time += deltaTime;
         ensureLogoLoaded();  
 
-        float vpW = ImGui.getMainViewport().getWorkSizeX();
-        float vpH = ImGui.getMainViewport().getWorkSizeY();
-        float winW = vpW;
-        float winH = vpH;
+        UILayoutManager.Layout layout = UIManager.getInstance().getUILayoutManager().get();
+        UILayoutManager.Rect rail = layout.leftPrimary;
+        float winW = rail.width;
+        float winH = rail.height + UILayoutManager.RAIL_GAP + layout.leftInsight.height;
 
-        ImGui.setNextWindowPos(
-            ImGui.getMainViewport().getWorkPosX(),
-            ImGui.getMainViewport().getWorkPosY(),
-            ImGuiCond.Always
-        );
-        ImGui.setNextWindowSize(winW, winH);
-        ImGui.setNextWindowBgAlpha(0.97f);
+        UIManager.applyPanelBounds(new UILayoutManager.Rect(rail.x, rail.y, winW, winH));
 
-        ImGui.pushStyleVar(ImGuiStyleVar.WindowRounding, 18.0f);
+        ImGui.pushStyleVar(ImGuiStyleVar.WindowRounding, 8.0f);
         ImGui.pushStyleVar(ImGuiStyleVar.WindowPadding, 0, 0);
-        ImGui.pushStyleColor(ImGuiCol.WindowBg, 0.02f, 0.03f, 0.07f, 0.97f);
+        ImGui.pushStyleColor(ImGuiCol.WindowBg, 0.02f, 0.03f, 0.07f, 0.94f);
         ImGui.pushStyleColor(ImGuiCol.Border, 0.15f, 0.35f, 0.6f, 0.6f);
 
         int flags = ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove |
@@ -134,12 +129,20 @@ public class WelcomePanel {
         ImGui.text("CLIMASIM");
         ImGui.popStyleColor();
 
+        ImGui.setCursorPos(winW - 90.0f, 8.0f);
+        ImGui.pushStyleColor(ImGuiCol.Button, 0.30f, 0.10f, 0.14f, 1.0f);
+        ImGui.pushStyleColor(ImGuiCol.ButtonHovered, 0.72f, 0.16f, 0.22f, 1.0f);
+        ImGui.pushStyleColor(ImGuiCol.ButtonActive, 0.55f, 0.08f, 0.12f, 1.0f);
+        if (ImGui.button("Exit", 72.0f, 28.0f)) UIManager.getInstance().requestExit();
+        ImGui.popStyleColor(3);
+
+        ImGui.setCursorPos(0.0f, 0.0f);
         ImVec2 origin = ImGui.getCursorScreenPos();
         ImDrawList dl = ImGui.getWindowDrawList();
 
-        float cx = origin.x + 110;
+        float cx = origin.x + winW * 0.5f;
         float cy = origin.y + HERO_H * 0.42f;
-        float coreR = 46;
+        float coreR = Math.min(46.0f, winW * 0.12f);
 
         // Soft outer rings standing in for atmosphere
         for (int i = 3; i >= 0; i--) {
@@ -183,11 +186,18 @@ public class WelcomePanel {
         float[][] gaugeColors = {
             {1.0f, 0.4f, 0.1f}, {0.3f, 0.8f, 1.0f}, {0.2f, 0.9f, 0.3f}, {1.0f, 0.75f, 0.1f}
         };
-        float gStartX  = 250f;
-        float gSpacing = (winW - gStartX - 30f) / 4f;
-        for (int i = 0; i < 4; i++) {
-            float gx = origin.x + gStartX + i * gSpacing + gSpacing * 0.5f;
-            drawRadialGauge(dl, gx, cy, 34, gaugeFills[i], gaugeColors[i], gaugeLabels[i]);
+        if (winW >= 640.0f) {
+            float gStartX  = 250f;
+            float gSpacing = (winW - gStartX - 30f) / 4f;
+            for (int i = 0; i < 4; i++) {
+                float gx = origin.x + gStartX + i * gSpacing + gSpacing * 0.5f;
+                drawRadialGauge(dl, gx, cy, 30, gaugeFills[i], gaugeColors[i], gaugeLabels[i]);
+            }
+        } else {
+            dl.addText(origin.x + 16.0f, origin.y + 142.0f, rgba(1f, 0.72f, 0.38f, 1f),
+                "Temp +1.2 C  |  CO2 426 ppm");
+            dl.addText(origin.x + 16.0f, origin.y + 160.0f, rgba(0.52f, 0.86f, 1f, 1f),
+                "Ice -13%  |  Sea +101 mm");
         }
 
         ImGui.setCursorPos(16, HERO_H - 26);
@@ -245,12 +255,14 @@ public class WelcomePanel {
         ImGui.pushStyleColor(ImGuiCol.ChildBg, 0.02f, 0.03f, 0.07f, 0.45f);
         ImGui.beginChild("##grid", winW, gridH, false);
 
-        float cardW = (winW - 56) / 3f;
-        float cardH = (gridH - 40) / 2f;
+        int columns = winW < 500.0f ? 2 : 3;
+        int rows = (FEATURES.length + columns - 1) / columns;
+        float cardW = (winW - 48.0f) / columns;
+        float cardH = (gridH - 24.0f) / rows;
         float padX = 20, padY = 12;
 
         for (int i = 0; i < FEATURES.length; i++) {
-            int col = i % 3, row = i / 3;
+            int col = i % columns, row = i / columns;
             float cx = padX + col * (cardW + 8);
             float cy = padY + row * (cardH + 8);
             ImGui.setCursorPos(cx, cy);
@@ -431,6 +443,7 @@ public class WelcomePanel {
         ImGui.setCursorPos(margin + (btnW + gap) * 2, btnY);
         renderNavButton(2, btnW, btnH, "SOLUTIONS", 0.8f, 0.55f, 0.15f);
 
+
         ImGui.endChild();
         ImGui.popStyleColor();
     }
@@ -450,6 +463,10 @@ public class WelcomePanel {
         ImGui.popID();
 
         if (clicked) {
+            if (idx == 3) {
+                UIManager.getInstance().requestExit();
+                return;
+            }
             stateManager.setState(AppState.MAIN_GLOBE);
             switch (idx) {
                 case 1: stateManager.showTimelineView();  break;

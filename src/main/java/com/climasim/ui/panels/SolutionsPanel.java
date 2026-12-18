@@ -16,6 +16,7 @@ import com.climasim.data.models.Solution;
 import com.climasim.data.models.SolutionType;
 import com.climasim.state.AppState;
 import com.climasim.state.StateManager;
+import com.climasim.ui.UIManager;
 
 import imgui.ImGui;
 import imgui.flag.ImGuiCol;
@@ -49,60 +50,60 @@ public class SolutionsPanel {
             : filterType != null ? filterType.getDisplayName()
             : selectedIssue != null ? selectedIssue.getTitle()
             : "All Climate Solutions";
-        ImGui.setNextWindowPos(
-                ImGui.getMainViewport().getWorkPosX() + (ImGui.getMainViewport().getWorkSizeX() * 0.5f),
-                ImGui.getMainViewport().getWorkPosY() + (ImGui.getMainViewport().getWorkSizeY() * 0.5f),
-                imgui.flag.ImGuiCond.Always,
-                0.5f, 0.5f);
-        ImGui.setNextWindowSize(700, 500);
+        UIManager.applyPanelBounds(UIManager.getInstance().getUILayoutManager().get().rightContent);
 
         if (ImGui.begin("Solutions for: " + headerTitle,
                 ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoResize)) {
+
+            if (ImGui.button("[X] Close", ImGui.getContentRegionAvailX(), 26.0f))
+                UIManager.getInstance().closeSecondaryPanel();
 
             if (filterLocation != null) {
                 ImGui.textColored(0.4f, 0.8f, 1.0f, 1f, "Location: " + filterLocation);
                 ImGui.spacing();
             }
 
-            ImGui.textWrapped(
-                    "The following solutions can help mitigate the effects of " + headerTitle + ".");
+            ImGui.textWrapped("Relevant solutions to address " + headerTitle + ":");
             ImGui.separator();
 
-            renderSectorBenchmarks(countryCode);
-            ImGui.spacing();
+            // Sector benchmarks describe country emissions, not every climate issue.
+            if (topic == ClimateTopic.COUNTRY_EMISSIONS) {
+                renderSectorBenchmarks(countryCode);
+                ImGui.spacing();
+            }
             List<Solution> solutions;
             if (topic != null) {
                 solutions = dataManager.getSolutionsForTopic(topic);
                 if (solutions.isEmpty()) {
-                    ImGui.textWrapped("No specific " + topic.getDisplayName()
-                        + " solutions found — showing all available solutions instead:");
-                    ImGui.separator();
-                    solutions = new ArrayList<>(dataManager.getAllSolutions());
+                    ImGui.textWrapped("No dataset solutions are currently mapped to " + topic.getDisplayName() + ".");
                 }
             } else if (filterType != null) {
-                // Particle-driven path: filter Drawdown solutions by the issue category
-                // (temperature/CO2/forest/etc → SolutionType), same mapping already
-                // used successfully by "Support This Cause" in LocationInsightPanel.
-                solutions = dataManager.getAllSolutions().stream()
-                    .filter(s -> s.getType() == filterType)
+                solutions = dataManager.getSolutionsByType(filterType).stream().limit(8)
                     .collect(Collectors.toList());
-
-                if (solutions.isEmpty()) {
-                    ImGui.textWrapped("No " + filterType.getDisplayName()
-                        + " solutions found — showing all available solutions instead:");
-                    ImGui.separator();
-                    solutions = new ArrayList<>(dataManager.getAllSolutions());
-                }
             } else if (selectedIssue != null) {
-                // Legacy path: per-country ClimateIssue title lookup (Issue Deep Dive flow)
                 solutions = dataManager.getSolutionsForIssue(selectedIssue.getTitle());
-                if (solutions == null || solutions.isEmpty()) {
-                    ImGui.textWrapped("Showing all available climate solutions from Project Drawdown:");
-                    ImGui.separator();
-                    solutions = new ArrayList<>(dataManager.getAllSolutions());
+                if (solutions.isEmpty()) {
+                    ImGui.textWrapped("No dataset solutions are currently mapped to " + selectedIssue.getTitle() + ".");
                 }
             } else {
-                solutions = new ArrayList<>(dataManager.getAllSolutions()); // browseAll
+                solutions = new ArrayList<>(dataManager.getAllSolutions()); // explicit browse-all view
+            }
+
+            if (solutions != null && !solutions.isEmpty() && topic != null) {
+                ImGui.text("What-if mitigation simulator (uses the GHG range midpoint):");
+                if (ImGui.button("Adopt Top Active Issue Solutions")) {
+                    List<String> topNames = solutions.stream()
+                        .filter(s -> s.getGhgReductionHigh() > 0)
+                        .limit(3).map(Solution::getName).collect(Collectors.toList());
+                    stateManager.setActiveMitigationSolutions(topNames);
+                }
+                ImGui.sameLine();
+                if (ImGui.button("Reset Baseline")) stateManager.resetMitigationSolutions();
+                com.climasim.core.ClimateModel model = com.climasim.core.ClimateModel.getInstance();
+                model.update(stateManager.getSelectedYear());
+                ImGui.text(String.format("Active: %.2f Gt CO2e/year; 2050 temperature effect: %+.3f C",
+                    model.getAnnualMitigationGt(), model.getTemperatureMitigationDeltaForYear(2050)));
+                ImGui.separator();
             }
 
             if (solutions != null && !solutions.isEmpty()) {
@@ -112,7 +113,7 @@ public class SolutionsPanel {
 
                 if (topic != null && totalGhg > 0) {
                     ImGui.textColored(0.55f, 1.0f, 0.6f, 1f, String.format(
-                        "Combined potential: up to %.1f Gt CO2-eq/year if these were fully scaled", totalGhg));
+                        "Combined potential: up to %.1f Gt CO2-eq/year if fully scaled", totalGhg));
                     ImGui.spacing();
                 }
 
@@ -129,7 +130,7 @@ public class SolutionsPanel {
                     float[] gc = colorForGroup(groupName);
 
                     ImGui.spacing();
-                    ImGui.textColored(gc[0], gc[1], gc[2], 1.0f, "● " + groupName);
+                    ImGui.textColored(gc[0], gc[1], gc[2], 1.0f, "* " + groupName);
                     ImGui.spacing();
 
                     for (Solution solution : entry.getValue()) {
@@ -148,6 +149,11 @@ public class SolutionsPanel {
                         }
 
                         if (ImGui.collapsingHeader(headerText)) {
+                            boolean activeForForecast = stateManager.isMitigationSolutionActive(solution.getName());
+                            if (ImGui.checkbox("Include in forecast##" + solution.getName(), activeForForecast)) {
+                                stateManager.toggleMitigationSolution(solution.getName());
+                                com.climasim.core.ClimateModel.getInstance().update(stateManager.getSelectedYear());
+                            }
                             float frac = (float) Math.min(1.0, solution.getGhgReductionHigh() / maxGhg);
                             ImGui.pushStyleColor(ImGuiCol.PlotHistogram, gc[0], gc[1], gc[2], 1f);
                             ImGui.progressBar(Math.max(0.03f, frac), -1, 14,
@@ -162,22 +168,34 @@ public class SolutionsPanel {
                                 ImGui.textColored(0.6f, 0.85f, 0.6f, 1f, "   " + solution.getClassification());
                             }
                             ImGui.spacing();
-                            ImGui.textWrapped(solution.getDescription());
+                            if (solution.getDescription() != null && !solution.getDescription().isBlank()) {
+                                ImGui.textWrapped("Approach: " + solution.getDescription());
+                            }
+                            if (solution.getAdoptionAchievableRange() != null
+                                    && !solution.getAdoptionAchievableRange().isBlank()) {
+                                String unit = solution.getAdoptionUnit() == null || solution.getAdoptionUnit().isBlank()
+                                    ? "" : " " + solution.getAdoptionUnit();
+                                ImGui.textWrapped("Adoption target: " + solution.getAdoptionAchievableRange() + unit);
+                            }
+                            if (solution.getAdoptionCurrent() != null && !solution.getAdoptionCurrent().isBlank()) {
+                                String unit = solution.getAdoptionUnit() == null || solution.getAdoptionUnit().isBlank()
+                                    ? "" : " " + solution.getAdoptionUnit();
+                                ImGui.textWrapped("Current adoption: " + solution.getAdoptionCurrent() + unit);
+                            }
+                            if (solution.getClimatePollutants() != null && !solution.getClimatePollutants().isEmpty()) {
+                                ImGui.textWrapped("Pollutants mitigated: " + formatPollutants(solution.getClimatePollutants()));
+                            }
+                            if (solution.getClimateAdaptationBenefits() != null
+                                    && !solution.getClimateAdaptationBenefits().isEmpty()) {
+                                ImGui.textWrapped("Climate benefits: " + String.join(", ", solution.getClimateAdaptationBenefits()));
+                            }
                             ImGui.spacing();
 
                             if (solution.getCostPerTon() != 0) {
                                 ImGui.text(String.format("Cost: $%.2f per t CO2-eq", solution.getCostPerTon()));
                             }
-                            ImGui.text("Effectiveness: " + solution.getEffectivenessDescription());
-                            ImGui.text("Timeframe: " + solution.getTimeframeDescription());
                             if (solution.getSector() != null && !solution.getSector().isEmpty())
                                 ImGui.text("Sector: " + solution.getSector());
-
-                            ImGui.spacing();
-                            ImGui.text("What you can do:");
-                            for (String action : solution.getActionItems()) {
-                                ImGui.bulletText(action);
-                            }
 
                             if (solution.isRequiresDonation()) {
                                 ImGui.spacing();
@@ -191,7 +209,7 @@ public class SolutionsPanel {
                     }
                 }
             } else {
-                ImGui.textWrapped("No solutions data available. Please check data files.");
+                ImGui.textWrapped("No solutions found for this issue in the loaded Drawdown data.");
             }
 
             ImGui.separator();
@@ -210,7 +228,7 @@ public class SolutionsPanel {
             ImGui.sameLine();
             if (ImGui.button(" Support Climate Action")) {
                 if (filterType != null) {
-                    String ctx = (filterLocation != null ? filterLocation + " — " : "") + filterType.getDisplayName();
+                    String ctx = (filterLocation != null ? filterLocation + " - " : "") + filterType.getDisplayName();
                     stateManager.setDonationContext(ctx, filterType);
                 }
                 stateManager.setState(AppState.DONATION_VIEW);
@@ -221,6 +239,11 @@ public class SolutionsPanel {
     private float[] speedColor(String speed) {
         org.joml.Vector3f c = com.climasim.visualization.ClimateColorScale.actionSpeedToRGB(speed);
         return new float[]{c.x, c.y, c.z};
+    }
+
+    private String formatPollutants(List<String> pollutants) {
+        return String.join(", ", pollutants).replace(String.valueOf((char) 0x2082), "2")
+            .replace(String.valueOf((char) 0x2084), "4").replace('\n', ' ').trim();
     }
     private float[] colorForGroup(String name) {
         int h = Math.abs(name.hashCode());
@@ -251,20 +274,17 @@ public class SolutionsPanel {
     }
 
     private void renderNoIssueSelected() {
-        ImGui.setNextWindowPos(
-                ImGui.getMainViewport().getWorkPosX() + (ImGui.getMainViewport().getWorkSizeX() * 0.5f),
-                ImGui.getMainViewport().getWorkPosY() + (ImGui.getMainViewport().getWorkSizeY() * 0.5f),
-                imgui.flag.ImGuiCond.Always,
-                0.5f, 0.5f);
-        ImGui.setNextWindowSize(400, 200);
+        UIManager.applyPanelBounds(UIManager.getInstance().getUILayoutManager().get().rightContent);
 
         if (ImGui.begin("No Issue Selected", ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoResize)) {
+            if (ImGui.button("[X] Close", ImGui.getContentRegionAvailX(), 26.0f))
+                UIManager.getInstance().closeSecondaryPanel();
             ImGui.text("No climate issue has been selected.");
             ImGui.separator();
             ImGui.textWrapped("Please select a climate issue from the main view to see available solutions.");
 
             ImGui.spacing();
-            if (ImGui.button("Return to Main View", 200, 30)) {
+            if (ImGui.button("Return to Main View", ImGui.getContentRegionAvailX(), 30)) {
                 StateManager.getInstance().setState(AppState.MAIN_VIEW);
             }
         }
@@ -312,7 +332,7 @@ public class SolutionsPanel {
             }
             double current = count > 0 ? sum / count : Double.NaN;
 
-            ImGui.text(sector + " — " + indicator + (isCountrySpecific ? "" : "  (global avg — no country data)"));
+            ImGui.text(sector + " - " + indicator + (isCountrySpecific ? "" : "  (global average - no country data)"));
 
             if (!Double.isNaN(current)) {
                 // Progress toward target (lower is better for emissions, higher for renewables)

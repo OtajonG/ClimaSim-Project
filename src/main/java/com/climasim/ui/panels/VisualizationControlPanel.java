@@ -1,6 +1,7 @@
 package com.climasim.ui.panels;
 
 import com.climasim.state.StateManager;
+import com.climasim.ui.UIManager;
 
 import imgui.ImGui;
 import imgui.type.ImBoolean;
@@ -50,9 +51,7 @@ public class VisualizationControlPanel {
      * Render the control panel
      */
     public void render(float deltaTime) {
-        ImGui.setNextWindowPos(ImGui.getMainViewport().getWorkSizeX() - 340, 80);
-        ImGui.setNextWindowSize(320, 580);
-        ImGui.setNextWindowBgAlpha(panelAlpha);
+        UIManager.applyPanelBounds(UIManager.getInstance().getUILayoutManager().get().rightContent);
 
         int flags = imgui.flag.ImGuiWindowFlags.NoResize;
         if (!isExpanded) {

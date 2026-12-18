@@ -1,16 +1,27 @@
 package com.climasim.narration;
 
 import java.io.File;
+import java.io.BufferedInputStream;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Paths;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
+import javax.sound.sampled.AudioInputStream;
+import javax.sound.sampled.AudioSystem;
 import javax.sound.sampled.Clip;
+import javax.sound.sampled.LineEvent;
 
 public class CoquiTTSNarrator {
 
     private final AtomicBoolean isPlaying    = new AtomicBoolean(false);
+    private final AtomicLong playbackGeneration = new AtomicLong();
     private final String        narrationBaseDir;
     private final String        dynamicCacheDir;
-    private Clip                currentClip  = null;
+    private volatile Clip currentClip;
+    private volatile AudioInputStream currentAudioStream;
+    private volatile Process currentTtsProcess;
 
     public CoquiTTSNarrator() {
         this.narrationBaseDir = "src/main/resources/narration";
@@ -133,66 +144,106 @@ public class CoquiTTSNarrator {
      */
     public void narrateViaTTS(String text, String outputPath) {
         if (text == null || text.isEmpty()) return;
-        if (isPlaying.get()) return;
+        final long generation;
+        synchronized (this) {
+            if (isPlaying.get()) return;
+            generation = playbackGeneration.incrementAndGet();
+            isPlaying.set(true);
+        }
 
         System.out.println("TTS generating: "
             + text.substring(0, Math.min(60, text.length())) + "...");
 
         new Thread(() -> {
+            Process proc = null;
             try {
-                String scriptPath = NarrationConfig.TTS_SCRIPT_PATH;
-                File   script     = new File(scriptPath);
-
-                if (!script.exists()) {
-                    System.out.println("[No TTS script at " + scriptPath + "] Would say: " + text);
+                NarrationConfig.TtsRuntime runtime = NarrationConfig.findTtsRuntime().orElse(null);
+                if (runtime == null) {
+                    finishRequest(generation);
                     return;
                 }
-
-                File voiceFile = new File(NarrationConfig.VOICE_SAMPLE_PATH);
-                if (!voiceFile.exists()) {
-                    System.err.println("Voice sample not found: "
-                        + NarrationConfig.VOICE_SAMPLE_PATH);
-                    return;
-                }
+                String scriptPath = runtime.scriptPath().toString();
+                String voicePath = runtime.voiceSamplePath().toString();
 
                 // Ensure output directory exists
-                new File(outputPath).getParentFile().mkdirs();
+                File outputFile = new File(outputPath);
+                File outputDirectory = outputFile.getAbsoluteFile().getParentFile();
+                if (outputDirectory != null) outputDirectory.mkdirs();
 
                 //  FIXED: positional args — text, speaker_wav, output_wav
                 ProcessBuilder pb = new ProcessBuilder(
-                    NarrationConfig.PYTHON_COMMAND,
+                    runtime.pythonCommand(),
                     scriptPath,
                     text,
-                    NarrationConfig.VOICE_SAMPLE_PATH,
+                    voicePath,
                     outputPath
                 );
                 pb.redirectErrorStream(true);
 
                 // Log TTS output for debugging
-                pb.redirectOutput(new File("narration_cache/tts_log.txt"));
+                pb.redirectOutput(new File(NarrationConfig.OUTPUT_DIR, "tts_log.txt"));
 
-                Process proc = pb.start();
+                proc = pb.start();
+                currentTtsProcess = proc;
+                if (generation != playbackGeneration.get()) {
+                    proc.destroyForcibly();
+                    if (currentTtsProcess == proc) currentTtsProcess = null;
+                    return;
+                }
                 boolean finished = proc.waitFor(60, java.util.concurrent.TimeUnit.SECONDS);
+                if (currentTtsProcess == proc) currentTtsProcess = null;
 
                 if (!finished) {
                     proc.destroyForcibly();
                     System.err.println("TTS timed out after 60s");
+                    finishRequest(generation);
                     return;
                 }
+
+                if (generation != playbackGeneration.get()) return;
 
                 // Play the generated file if successful
                 if (new File(outputPath).exists()
                         && new File(outputPath).length() > 1000) {
                     System.out.println("TTS generated, playing: " + outputPath);
-                    playAudio(outputPath);
+                    playAudio(outputPath, generation);
                 } else {
-                    System.err.println("TTS output missing or empty — check narration_cache/tts_log.txt");
+                    System.err.println("TTS output missing or empty — check "
+                        + new File(NarrationConfig.OUTPUT_DIR, "tts_log.txt"));
+                    finishRequest(generation);
                 }
 
             } catch (Exception e) {
                 System.err.println("TTS error: " + e.getMessage());
+                finishRequest(generation);
+            } finally {
+                if (proc != null && currentTtsProcess == proc) currentTtsProcess = null;
             }
         }, "TTS-Thread").start();
+    }
+
+    /** Play a WAV/Java-Sound-supported narration resource from the application classpath. */
+    public boolean playNarrationResource(String resourcePath) {
+        long generation = playbackGeneration.incrementAndGet();
+        InputStream source = getClass().getClassLoader().getResourceAsStream(resourcePath);
+        try {
+            if (source == null) {
+                var fallback = Paths.get("src", "main", "resources").resolve(resourcePath);
+                if (!Files.isRegularFile(fallback)) {
+                    System.err.println("[NARRATION] resource unavailable: " + resourcePath);
+                    finishRequest(generation);
+                    return false;
+                }
+                source = Files.newInputStream(fallback);
+            }
+            AudioInputStream audio = AudioSystem.getAudioInputStream(new BufferedInputStream(source));
+            return startAudio(audio, resourcePath, generation);
+        } catch (Exception e) {
+            closeQuietly(source);
+            System.err.println("[NARRATION] could not open " + resourcePath + ": " + e.getMessage());
+            finishRequest(generation);
+            return false;
+        }
     }
 
     // =========================================================================
@@ -271,38 +322,97 @@ public class CoquiTTSNarrator {
     // AUDIO PLAYBACK
     // =========================================================================
 
-    private void playAudio(String path) {
-        if (isPlaying.get()) stop();
-        isPlaying.set(true);
+    private boolean playAudio(String path) {
+        return playAudio(path, playbackGeneration.incrementAndGet());
+    }
+
+    private boolean playAudio(String path, long generation) {
         try {
-            File file = new File(path);
-            javax.sound.sampled.AudioInputStream audioStream =
-                javax.sound.sampled.AudioSystem.getAudioInputStream(file);
-            currentClip = javax.sound.sampled.AudioSystem.getClip();
-            currentClip.addLineListener(event -> {
-                if (event.getType() == javax.sound.sampled.LineEvent.Type.STOP) {
-                    isPlaying.set(false);
-                    if (currentClip != null) {
-                        currentClip.close();
-                        currentClip = null;
-                    }
-                }
-            });
-            currentClip.open(audioStream);
-            currentClip.start();
-            System.out.println("Playing: " + path);
+            AudioInputStream audioStream = AudioSystem.getAudioInputStream(new File(path));
+            return startAudio(audioStream, path, generation);
         } catch (Exception e) {
             System.err.println("Playback error: " + e.getMessage());
-            isPlaying.set(false);
-            currentClip = null;
+            finishRequest(generation);
+            return false;
         }
     }
 
-    public void stop() {
+    private boolean startAudio(AudioInputStream audio, String source, long generation) {
+        Clip clip = null;
+        synchronized (this) {
+            if (generation != playbackGeneration.get()) {
+                closeQuietly(audio);
+                return false;
+            }
+            closeCurrentPlayback();
+            try {
+                clip = AudioSystem.getClip();
+                currentClip = clip;
+                currentAudioStream = audio;
+                Clip playingClip = clip;
+                AudioInputStream playingStream = audio;
+                clip.addLineListener(event -> {
+                    if (event.getType() == LineEvent.Type.STOP) finishClip(playingClip, playingStream);
+                });
+                clip.open(audio);
+                isPlaying.set(true);
+                clip.start();
+                System.out.println("Playing: " + source);
+                return true;
+            } catch (Exception e) {
+                if (currentClip == clip) currentClip = null;
+                if (currentAudioStream == audio) currentAudioStream = null;
+                closeQuietly(clip);
+                closeQuietly(audio);
+                isPlaying.set(false);
+                System.err.println("Playback error: " + e.getMessage());
+                return false;
+            }
+        }
+    }
+
+    private synchronized void finishClip(Clip clip, AudioInputStream audio) {
+        if (currentClip != clip) return;
+        currentClip = null;
+        currentAudioStream = null;
         isPlaying.set(false);
-        if (currentClip != null && currentClip.isRunning()) {
-            currentClip.stop();
-            currentClip.flush();
+        closeQuietly(clip);
+        closeQuietly(audio);
+    }
+
+    private synchronized void finishRequest(long generation) {
+        if (generation == playbackGeneration.get() && currentClip == null)
+            isPlaying.set(false);
+    }
+
+    private synchronized void closeCurrentPlayback() {
+        Clip clip = currentClip;
+        AudioInputStream audio = currentAudioStream;
+        currentClip = null;
+        currentAudioStream = null;
+        if (clip != null) {
+            try { if (clip.isRunning()) clip.stop(); } catch (Exception ignored) {}
+            try { clip.flush(); } catch (Exception ignored) {}
+            closeQuietly(clip);
+        }
+        closeQuietly(audio);
+    }
+
+    private static void closeQuietly(AutoCloseable closeable) {
+        if (closeable == null) return;
+        try { closeable.close(); } catch (Exception ignored) {}
+    }
+
+    public void stop() {
+        playbackGeneration.incrementAndGet();
+        Process ttsProcess = currentTtsProcess;
+        currentTtsProcess = null;
+        if (ttsProcess != null && ttsProcess.isAlive()) {
+            ttsProcess.destroyForcibly();
+        }
+        synchronized (this) {
+            closeCurrentPlayback();
+            isPlaying.set(false);
         }
     }
 

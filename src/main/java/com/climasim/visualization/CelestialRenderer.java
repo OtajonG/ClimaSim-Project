@@ -222,9 +222,9 @@ public class CelestialRenderer {
             "void main() {\n" +
             "    float r = length(vUV);\n" +
             // Core: very bright inside 0.18, fades over 0.18-1.0
-            "    float core  = smoothstep(0.18, 0.0, r);\n" +
+            "    float core  = 1.0 - smoothstep(0.0, 0.18, r);\n" +
             // Halo: broad soft glow from 0.0 to 1.0
-            "    float halo  = smoothstep(1.0,  0.0, r);\n" +
+            "    float halo  = 1.0 - smoothstep(0.0, 1.0, r);\n" +
             "    halo  = pow(halo, 2.5);\n" +
             // Combine: white-hot core, warm-yellow halo
             "    vec3  coreCol = vec3(1.0, 0.97, 0.88);\n" +

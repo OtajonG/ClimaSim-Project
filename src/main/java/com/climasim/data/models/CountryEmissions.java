@@ -5,6 +5,8 @@ import java.util.Map;
 import java.util.TreeMap;
 
 public class CountryEmissions {
+    public static final int FIRST_SUPPORTED_YEAR = 1990;
+    public static final int LAST_SUPPORTED_YEAR = 2035;
 
     private final String countryCode;
     private final String countryName;
@@ -34,6 +36,7 @@ public class CountryEmissions {
 
     /** Get best available emission for a year — historical first, then policy projection */
     public double getEmissionForYear(int year) {
+        if (!isYearSupported(year)) return Double.NaN;
         if (historicalEmissions.containsKey(year))
             return historicalEmissions.get(year);
         // Average of max/min policy
@@ -43,6 +46,10 @@ public class CountryEmissions {
         if (max != null) return max;
         if (min != null) return min;
         return Double.NaN;
+    }
+
+    public static boolean isYearSupported(int year) {
+        return year >= FIRST_SUPPORTED_YEAR && year <= LAST_SUPPORTED_YEAR;
     }
 
     public double get15CTargetForYear(int year) {

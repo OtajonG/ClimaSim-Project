@@ -22,17 +22,15 @@ import imgui.ImGui;
  * City 3D positions are computed ONCE at load time using the EXACT same
  * formula as Globe.generateTextureBasedSphere():
  *
- *   phi   = PI * r / rings       (latitude from top)
- *   theta = 2*PI * s / sectors   (longitude from left edge of texture)
- *   x = sin(phi) * cos(theta)
- *   y = cos(phi)
- *   z = sin(phi) * sin(theta)
+ *   x = cos(latitude) * sin(longitude)
+ *   y = sin(latitude)
+ *   z = cos(latitude) * cos(longitude)
  *
  * Since u = s/sectors and the texture left edge is lon=-180°:
- *   theta = 2*PI * (lon + 180) / 360  =  toRadians(lon + 180)
+ *   longitude = 2*PI*u - PI
  *
  * And since v = r/rings and the top of texture is lat=+90°:
- *   phi   = PI * (90 - lat) / 180     =  toRadians(90 - lat)
+ *   latitude = PI/2 - PI*v
  *
  * These positions are stored as unit-sphere vectors.
  * Each frame we multiply by globe.getModelMatrix() to get world position,
@@ -62,17 +60,11 @@ public class CityLabelRenderer {
          * Convert lat/lon to the same local-sphere XYZ that
          * Globe.generateTextureBasedSphere() uses.
          *
-         * Sphere formula:
-         *   phi   = PI * r / rings  where v = r/rings = (90-lat)/180
-         *   theta = 2*PI * s/sectors where u = s/sectors = (lon+180)/360
+         * Sphere positions use GeoMath's right-handed geographic convention;
+         * texture coordinates use u=(lon+180)/360 and v=(90-lat)/180.
          */
         private static Vector3f computeLocalPos(float lat, float lon) {
-            double phi   = Math.toRadians(90.0 - lat);
-            double theta = Math.toRadians(lon + 180.0);
-            float x = (float)(Math.sin(phi) * Math.cos(theta));
-            float y = (float) Math.cos(phi);
-            float z = (float)(Math.sin(phi) * Math.sin(theta));
-            return new Vector3f(x, y, z);
+            return GeoMath.latLonToPosition(lat, lon, 1.0f);
         }
     }
     private final Vector4f scratch4D = new Vector4f();
@@ -93,8 +85,10 @@ public class CityLabelRenderer {
     // Fields
     // -------------------------------------------------------------------------
     private final List<City> cities = new ArrayList<>();
+    private int cityTransformDiagnosticFrames;
+    private boolean displayScaleDiagnosticLogged;
 
-    private static final float GLOBE_RADIUS  = 1.2f;
+    private static final float GLOBE_RADIUS  = GeoMath.EARTH_RADIUS;
 
     private static final float DIST_CAPITAL = 14.0f;
     private static final float DIST_MAJOR   =  7.0f;
@@ -169,8 +163,23 @@ public class CityLabelRenderer {
         
         placedLabelRects.clear(); // start of frame — see field comment above
 
-        ImDrawList dl = ImGui.getForegroundDrawList();
+        // Globe labels belong behind all ImGui windows, including centered modals.
+        ImDrawList dl = ImGui.getBackgroundDrawList();
         Matrix4f vp = new Matrix4f(projection).mul(view);
+        float displayW = ImGui.getIO().getDisplaySizeX();
+        float displayH = ImGui.getIO().getDisplaySizeY();
+        if (Boolean.getBoolean("climasim.debug.matrixTrace") && !displayScaleDiagnosticLogged) {
+            System.out.printf("[MATRIX-TRACE] label projection framebuffer=%dx%d ImGuiDisplay=%.1fx%.1f DisplayFramebufferScale=%.3fx%.3f viewportAspect=%.6f displayAspect=%.6f%n",
+                screenW, screenH, displayW, displayH,
+                ImGui.getIO().getDisplayFramebufferScaleX(), ImGui.getIO().getDisplayFramebufferScaleY(),
+                (float) screenW / Math.max(1, screenH), displayW / Math.max(1f, displayH));
+            displayScaleDiagnosticLogged = true;
+        }
+        if (displayW <= 0f) displayW = screenW;
+        if (displayH <= 0f) displayH = screenH;
+        boolean landmarkTest = Boolean.getBoolean("climasim.debug.landmarkTest");
+        float landmarkScreenX = Float.NaN;
+        float landmarkScreenY = Float.NaN;
         Vector3f globeCenter = new Vector3f(
             globeModel.m30(), globeModel.m31(), globeModel.m32());
             
@@ -179,7 +188,15 @@ public class CityLabelRenderer {
 
         for (City city : cities) {
             float threshold = distThreshold(city.type);
-            if (cameraDistance > threshold) continue;
+            boolean isLosAngeles = city.name.equalsIgnoreCase("Los Angeles");
+            boolean forceCityLabel = (landmarkTest || Boolean.getBoolean("climasim.debug.forceCityLabels"))
+                && cameraDistance <= 30.0f
+                && isLosAngeles;
+            boolean logTransform = isLosAngeles && (landmarkTest
+                ? cityTransformDiagnosticFrames < 1
+                : Boolean.getBoolean("climasim.debug.cityTransform")
+                    && cityTransformDiagnosticFrames < 10);
+            if (cameraDistance > threshold && !logTransform && !forceCityLabel) continue;
 
             float localX = city.localPos.x * GLOBE_RADIUS;
             float localY = city.localPos.y * GLOBE_RADIUS;
@@ -189,25 +206,53 @@ public class CityLabelRenderer {
             globeModel.transform(world4);
             Vector3f world = new Vector3f(world4.x, world4.y, world4.z);
 
+            if (logTransform) {
+                Vector4f diagnosticClip = new Vector4f(world.x, world.y, world.z, 1.0f);
+                vp.transform(diagnosticClip);
+                cityTransformDiagnosticFrames++;
+                if (diagnosticClip.w > 0f) {
+                    float diagnosticNdcX = diagnosticClip.x / diagnosticClip.w;
+                    float diagnosticNdcY = diagnosticClip.y / diagnosticClip.w;
+                    float diagnosticNdcZ = diagnosticClip.z / diagnosticClip.w;
+                    float diagnosticSx = (diagnosticNdcX * 0.5f + 0.5f) * displayW;
+                    float diagnosticSy = (1.0f - (diagnosticNdcY * 0.5f + 0.5f)) * displayH;
+                    System.out.printf("[LANDMARK-TEST] sample=%d paused=%s city=\"%s\" lat=%.7f lon=%.7f uv=(%.8f, %.8f) world=(%.8f, %.8f, %.8f) ndc=(%.8f, %.8f, %.8f) screen=(%.2f, %.2f) display=%.0fx%.0f%n",
+                        cityTransformDiagnosticFrames, landmarkTest, city.name, city.lat, city.lon,
+                        (city.lon + 180.0f) / 360.0f, (90.0f - city.lat) / 180.0f,
+                        world.x, world.y, world.z, diagnosticNdcX, diagnosticNdcY, diagnosticNdcZ,
+                        diagnosticSx, diagnosticSy, displayW, displayH);
+                } else {
+                    System.out.printf("[LANDMARK-TEST] sample=%d city=\"%s\" world=(%.8f, %.8f, %.8f) clip.w=%.8f (behind camera)%n",
+                        cityTransformDiagnosticFrames, city.name, world.x, world.y, world.z,
+                        diagnosticClip.w);
+                }
+            }
+            if (cameraDistance > threshold && !forceCityLabel) continue;
+
             Vector3f normal = new Vector3f(world).sub(globeCenter).normalize();
             Vector3f toCam   = new Vector3f(cameraPos).sub(world).normalize();
             float facing = normal.dot(toCam);
             if (facing < 0.25f) continue;
 
+            Vector3f screen = GeoMath.projectToScreen(world, view, projection, displayW, displayH);
+            if (!Float.isFinite(screen.x) || !Float.isFinite(screen.y)) continue;
+            float sx = screen.x;
+            float sy = screen.y;
             Vector4f clip = new Vector4f(world.x, world.y, world.z, 1.0f);
             vp.transform(clip);
             if (clip.w <= 0.0f) continue;
-
             float ndcX = clip.x / clip.w;
             float ndcY = clip.y / clip.w;
-            if (Math.abs(ndcX) > 0.98f || Math.abs(ndcY) > 0.98f) continue;
+            if (landmarkTest && isLosAngeles) {
+                landmarkScreenX = sx;
+                landmarkScreenY = sy;
+            }
 
-            float sx = ( ndcX * 0.5f + 0.5f) * screenW;
-            float sy = (1.0f - (ndcY * 0.5f + 0.5f)) * screenH;
+            if (Math.abs(ndcX) > 0.98f || Math.abs(ndcY) > 0.98f) continue;
 
             float lodAlpha    = fadeAlpha(city.type, cameraDistance);
             float facingAlpha = Math.min(1.0f, (facing - 0.2f) / 0.3f);
-            float alpha       = lodAlpha * facingAlpha;
+            float alpha       = forceCityLabel ? 1.0f : lodAlpha * facingAlpha;
             if (alpha < 0.05f) continue;
 
             candidates.add(new LabelCandidate(city, sx, sy, alpha, facing));
@@ -259,6 +304,11 @@ public class CityLabelRenderer {
             dl.addText(tx,     ty + 1, outline, city.name);
             dl.addText(tx,     ty,     textCol, city.name);
         }
+
+        if (landmarkTest && Float.isFinite(landmarkScreenX) && Float.isFinite(landmarkScreenY)) {
+            dl.addCircleFilled(landmarkScreenX, landmarkScreenY, 6.0f, 0xFF0000FF);
+            dl.addCircleFilled(landmarkScreenX, landmarkScreenY, 2.0f, 0xFFFFFFFF);
+        }
     }
 
     // NEW: small holder class for the two-pass approach
@@ -293,8 +343,12 @@ public class CityLabelRenderer {
             ) {
 
         if (particles == null || particles.isEmpty()) return;
-        ImDrawList dl = ImGui.getForegroundDrawList();
+        ImDrawList dl = ImGui.getBackgroundDrawList();
         Matrix4f vp  = new Matrix4f(projection).mul(view);
+        float displayW = ImGui.getIO().getDisplaySizeX();
+        float displayH = ImGui.getIO().getDisplaySizeY();
+        if (displayW <= 0f) displayW = screenW;
+        if (displayH <= 0f) displayH = screenH;
         Vector3f globeCenter = new Vector3f(
             globeModel.m30(), globeModel.m31(), globeModel.m32());
 
@@ -310,7 +364,7 @@ public class CityLabelRenderer {
         for (ClimateParticleVisualizer.DataParticle p : seen.values()) {
             if (cameraDistance > 6.0f) continue;
 
-            latLonToLocal(p.lat, p.lon, GLOBE_RADIUS, worldPos3D);
+            worldPos3D.set(p.basePosition);
             float lx = worldPos3D.x;
             float ly = worldPos3D.y;
             float lz = worldPos3D.z;
@@ -330,8 +384,8 @@ public class CityLabelRenderer {
             float ndcY = clip4D.y / clip4D.w;
             if (Math.abs(ndcX) > 0.98f || Math.abs(ndcY) > 0.98f) continue;
 
-            float sx = ( ndcX * 0.5f + 0.5f) * screenW;
-            float sy = (1f - (ndcY * 0.5f + 0.5f)) * screenH;
+            float sx = ( ndcX * 0.5f + 0.5f) * displayW;
+            float sy = (1f - (ndcY * 0.5f + 0.5f)) * displayH;
 
             float alpha = Math.min(1.0f, (facing - 0.15f) / 0.25f);
             if (alpha < 0.05f) continue;
@@ -383,16 +437,6 @@ public class CityLabelRenderer {
             dl.addText(tx,   ty,   textCol, p.location);
         }
     }
-    private static void latLonToLocal(double lat, double lon, float radius, Vector3f out) {
-        double phi   = Math.toRadians(90.0 - lat);
-        double theta = Math.toRadians(lon + 180.0);
-        out.set(
-            radius * (float)(Math.sin(phi) * Math.cos(theta)),
-            radius * (float) Math.cos(phi),
-            radius * (float)(Math.sin(phi) * Math.sin(theta))
-        );
-    }
-
     // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------
@@ -431,8 +475,12 @@ public class CityLabelRenderer {
             int screenW, int screenH) {
 
         if (formationParticles == null || formationParticles.isEmpty()) return;
-        ImDrawList dl = ImGui.getForegroundDrawList();
+        ImDrawList dl = ImGui.getBackgroundDrawList();
         Matrix4f vp = new Matrix4f(projection).mul(view);
+        float displayW = ImGui.getIO().getDisplaySizeX();
+        float displayH = ImGui.getIO().getDisplaySizeY();
+        if (displayW <= 0f) displayW = screenW;
+        if (displayH <= 0f) displayH = screenH;
 
         Vector3f globeCenter = new Vector3f(              // NEW
             globeModel.m30(), globeModel.m31(), globeModel.m32());
@@ -456,8 +504,8 @@ public class CityLabelRenderer {
             float ndcY = clip.y / clip.w;
             if (Math.abs(ndcX) > 1.05f || Math.abs(ndcY) > 1.05f) continue;
 
-            float sx = (ndcX * 0.5f + 0.5f) * screenW;
-            float sy = (1f - (ndcY * 0.5f + 0.5f)) * screenH;
+            float sx = (ndcX * 0.5f + 0.5f) * displayW;
+            float sy = (1f - (ndcY * 0.5f + 0.5f)) * displayH;
 
             // Fade near the horizon instead of a hard pop, same pattern as the other two methods
             float facingAlpha = Math.min(1.0f, (facing - 0.1f) / 0.25f);          // NEW

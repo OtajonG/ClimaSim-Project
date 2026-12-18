@@ -12,6 +12,28 @@ import com.climasim.core.input.MouseInput;
  */
 public class Camera {
 
+    /** Immutable pose capture used when temporarily leaving the globe workspace. */
+    public static final class ViewSnapshot {
+        private final CameraMode mode;
+        private final Vector3f position;
+        private final Vector3f target;
+        private final Vector3f panOffset;
+        private final float distance, yaw, pitch, roll, flyYaw, flyPitch;
+
+        private ViewSnapshot(Camera camera) {
+            mode = camera.mode;
+            position = new Vector3f(camera.position);
+            target = new Vector3f(camera.target);
+            panOffset = new Vector3f(camera.panOffset);
+            distance = camera.distance;
+            yaw = camera.yaw;
+            pitch = camera.pitch;
+            roll = camera.roll;
+            flyYaw = camera.flyYaw;
+            flyPitch = camera.flyPitch;
+        }
+    }
+
     public enum CameraMode {
         ORBIT,  // Rotate around target
         FLY     // Free spaceship movement
@@ -98,6 +120,9 @@ public class Camera {
     private float flyStartPitch;
     private float flyTargetPitch;
     private boolean restoreOrbitModeAfterFly = false;
+    private int projectionWidth;
+    private int projectionHeight;
+    private int cameraDiagnosticFrames;
 
     public Camera() {
         target = new Vector3f(0, 0, 0);
@@ -121,17 +146,23 @@ public class Camera {
     // ============================================================
 
     /**
-     * Fly camera to look at a specific location from an angle
+     * Fly camera to a specific geographic location.
      * @param lat Latitude in degrees
      * @param lon Longitude in degrees
-     * @param distance Distance from Earth surface (1.2 = surface, 5 = far)
-     * @param angleDegrees Camera angle (0=top-down, 30=angled, 60=side view)
+     * @param distance Camera radius from the globe center (1.2 = surface, 5 = far)
+     * @param angleDegrees Retained for compatibility; exact focus ignores it
      */
     public void flyToLocation(double lat, double lon, float distance, float angleDegrees) {
-        flyToLocation(lat, lon, distance, angleDegrees, null);
+        flyToLocation(lat, lon, distance, (Matrix4f) null);
     }
 
+    /** Legacy overload; the requested location is always kept under screen center. */
     public void flyToLocation(double lat, double lon, float distance, float angleDegrees, Matrix4f globeModel) {
+        flyToLocation(lat, lon, distance, globeModel);
+    }
+
+    /** distance is the desired camera radius from the globe center. */
+    public void flyToLocation(double lat, double lon, float distance, Matrix4f globeModel) {
         flyStartPosition  = new Vector3f(position);
         flyStartTarget    = new Vector3f(target);
         flyStartDistance  = this.distance;
@@ -139,53 +170,59 @@ public class Camera {
         flyStartPitch     = pitch;
         panOffset.set(0, 0, 0);
 
-        // ── 1. Convert lat/lon to local unit vector ──────────────────────────
-        double camLat = Math.toRadians(lat - angleDegrees);
-        camLat = Math.max(Math.toRadians(-89.0), Math.min(Math.toRadians(89.0), camLat));
-        double lonRad = Math.toRadians(lon + 180.0);
+        Matrix4f model = globeModel == null ? new Matrix4f() : new Matrix4f(globeModel);
+        Vector3f localNormal = com.climasim.globe.GeoMath.latLonToPosition(lat, lon, 1.0f);
+        Vector3f localSurface = new Vector3f(localNormal)
+            .mul(com.climasim.globe.GeoMath.EARTH_RADIUS);
 
-        float lx = (float)(Math.cos(camLat) * Math.cos(lonRad));
-        float ly = (float) Math.sin(camLat);
-        float lz = (float)(Math.cos(camLat) * Math.sin(lonRad));
+        // Point transforms include translation; direction transforms do not.
+        Vector3f globeCenter = model.transformPosition(new Vector3f(), new Vector3f());
+        Vector3f worldSurfacePoint = model.transformPosition(localSurface, new Vector3f());
+        Vector3f worldNormal = model.transformDirection(localNormal, new Vector3f()).normalize();
+        float surfaceRadius = worldSurfacePoint.distance(globeCenter);
+        float cameraRadius = Math.max(distance, surfaceRadius + minDistance);
+        // Orbit around the globe center, preserving the camera's established
+        // distance semantics. Looking through the center along this normal
+        // intersects the selected geographic point on the near surface.
+        flyTargetTarget = new Vector3f(globeCenter);
+        flyTargetPosition = new Vector3f(globeCenter).fma(cameraRadius, worldNormal);
+        flyTargetDistance = cameraRadius;
 
-        // ── 2. Apply ONLY the Y rotation from the globe (ignore seasonalTilt) ─
-        // seasonalTilt is a visual tilt of the mesh, not a geographic rotation.
-        // Only rotation.y (spin) moves geographic locations in world space.
-        Vector3f worldDir;
-        if (globeModel != null) {
-            org.joml.Vector4f local4 = new org.joml.Vector4f(lx, ly, lz, 0.0f);
-            org.joml.Vector4f world4 = new org.joml.Vector4f();
-            globeModel.transform(local4, world4);
-            worldDir = new Vector3f(world4.x, world4.y, world4.z).normalize();
-        } else {
-            worldDir = new Vector3f(lx, ly, lz).normalize();
-        }
-
-        // ── 3. Final camera position ─────────────────────────────────────────
-        flyTargetPosition = new Vector3f(worldDir).mul(distance);
-        flyTargetTarget   = new Vector3f(0, 0, 0);
-        flyTargetDistance = distance;
-
-        // ── 4. Derive yaw/pitch from the world direction vector ───────────────
-        // These MUST match updatePosition() exactly so ORBIT mode doesn't snap.
-        // updatePosition(): pos = target + dist*(cos(pitch)*sin(yaw), sin(pitch), cos(pitch)*cos(yaw))
-        // So: worldDir = (cos(pitch)*sin(yaw), sin(pitch), cos(pitch)*cos(yaw))
-        Vector3f camDir = new Vector3f(flyTargetPosition).normalize();
+        // Keep ORBIT's yaw/pitch synchronized with the landed position so the
+        // first mouse drag continues from this exact view without a snap.
+        Vector3f camDir = new Vector3f(worldNormal);
         flyTargetPitch = (float) Math.toDegrees(
             Math.asin(Math.max(-1.0, Math.min(1.0, camDir.y))));
-        flyTargetYaw = (float) Math.toDegrees(
-            Math.atan2(camDir.x, camDir.z));
-        
+        flyTargetYaw = nearestEquivalentYaw(flyStartYaw,
+            (float) Math.toDegrees(Math.atan2(camDir.x, camDir.z)));
+
         System.out.println("flyToLocation called — this=" + System.identityHashCode(this));
         isFlyingToLocation = true;
-        flyProgress        = 0.0f;
-        flyTargetPitch = (float) Math.toDegrees(
-            Math.asin(Math.max(-1.0, Math.min(1.0, camDir.y))));
-        flyTargetPitch = Math.max(-80.0f, Math.min(80.0f, flyTargetPitch));   // ADD THIS
-        flyTargetYaw = (float) Math.toDegrees(
-            Math.atan2(camDir.x, camDir.z));
+        flyProgress = 0.0f;
     }
-    
+    /** Fly to a globe-centered overview while allowing the globe to keep spinning. */
+    public void flyToGlobeCenter(float distance, Matrix4f globeModel) {
+        flyStartPosition = new Vector3f(position);
+        flyStartTarget = new Vector3f(target);
+        flyStartDistance = this.distance;
+        flyStartYaw = yaw;
+        flyStartPitch = pitch;
+        panOffset.set(0, 0, 0);
+
+        Matrix4f model = globeModel == null ? new Matrix4f() : new Matrix4f(globeModel);
+        flyTargetTarget = model.transformPosition(new Vector3f(), new Vector3f());
+        Vector3f viewDirection = model.transformDirection(new Vector3f(0, 0, 1), new Vector3f()).normalize();
+        flyTargetPosition = new Vector3f(flyTargetTarget).fma(distance, viewDirection);
+        flyTargetDistance = distance;
+
+        flyTargetPitch = (float) Math.toDegrees(Math.asin(
+            Math.max(-1.0, Math.min(1.0, viewDirection.y))));
+        flyTargetYaw = nearestEquivalentYaw(flyStartYaw,
+            (float) Math.toDegrees(Math.atan2(viewDirection.x, viewDirection.z)));
+        isFlyingToLocation = true;
+        flyProgress = 0.0f;
+    }
+
     /**
      * Fly to location with default settings (distance=3.0, angle=45°)
      */
@@ -248,6 +285,17 @@ public class Camera {
     
     private float easeInOutCubic(float t) {
         return t < 0.5f ? 4 * t * t * t : 1 - (float)Math.pow(-2 * t + 2, 3) / 2;
+    }
+
+    static float shortestAngleDeltaDegrees(float fromDegrees, float toDegrees) {
+        float delta = (toDegrees - fromDegrees) % 360.0f;
+        if (delta > 180.0f) delta -= 360.0f;
+        if (delta < -180.0f) delta += 360.0f;
+        return delta;
+    }
+
+    private static float nearestEquivalentYaw(float startYaw, float targetYaw) {
+        return startYaw + shortestAngleDeltaDegrees(startYaw, targetYaw);
     }
     
     /**
@@ -600,7 +648,7 @@ public class Camera {
         frontVector.z = (float) (Math.cos(pitchRad) * Math.cos(yawRad));
         frontVector.normalize();
 
-        rightVector = new Vector3f(frontVector).cross(up).normalize();
+        rightVector = new Vector3f(frontVector).cross(cameraUpFor(frontVector)).normalize();
     }
 
     private void updatePosition() {
@@ -620,15 +668,23 @@ public class Camera {
 
     private void updateViewMatrix() {
         if (mode == CameraMode.ORBIT) {
-            viewMatrix.identity().lookAt(position, new Vector3f(target).add(panOffset), up);
+            Vector3f lookTarget = new Vector3f(target).add(panOffset);
+            Vector3f direction = new Vector3f(lookTarget).sub(position).normalize();
+            viewMatrix.identity().lookAt(position, lookTarget, cameraUpFor(direction));
             if (roll != 0.0f) {
                 viewMatrix.rotate((float) Math.toRadians(roll),
                         new Vector3f(target).sub(position).normalize());
             }
         } else {
             Vector3f lookTarget = new Vector3f(position).add(frontVector);
-            viewMatrix.identity().lookAt(position, lookTarget, up);
+            viewMatrix.identity().lookAt(position, lookTarget, cameraUpFor(frontVector));
         }
+    }
+
+    private Vector3f cameraUpFor(Vector3f viewDirection) {
+        Vector3f direction = new Vector3f(viewDirection).normalize();
+        if (Math.abs(direction.dot(up)) > 0.999f) return new Vector3f(0.0f, 0.0f, 1.0f);
+        return new Vector3f(up);
     }
 
     private Vector3f getViewDirection() {
@@ -637,22 +693,42 @@ public class Camera {
 
     private void panLeft(float dt) {
         Vector3f right = new Vector3f();
-        getViewDirection().cross(up, right).normalize();
+        getViewDirection().cross(cameraUpFor(getViewDirection()), right).normalize();
         panOffset.add(right.mul(-panSpeed * 100.0f * dt));
     }
 
     private void panRight(float dt) {
         Vector3f right = new Vector3f();
-        getViewDirection().cross(up, right).normalize();
+        getViewDirection().cross(cameraUpFor(getViewDirection()), right).normalize();
         panOffset.add(right.mul(panSpeed * 100.0f * dt));
     }
 
     public void updateProjection(int w, int h) {
+        projectionWidth = w;
+        projectionHeight = h;
         projectionMatrix.identity().perspective(
                 (float) Math.toRadians(fov),
                 (float) w / h,
                 nearPlane,
                 farPlane);
+    }
+
+    void logCameraDiagnostic(MouseInput mouseInput) {
+        if (!Boolean.getBoolean("climasim.debug.camera") || cameraDiagnosticFrames >= 10) return;
+        cameraDiagnosticFrames++;
+        float[] viewValues = new float[16];
+        viewMatrix.get(viewValues);
+        float aspect = projectionHeight == 0 ? Float.NaN : (float) projectionWidth / projectionHeight;
+        System.out.printf(
+            "[CAMERA-TRANSFORM] sample=%d position=(%.5f, %.5f, %.5f) target=(%.5f, %.5f, %.5f) pan=(%.5f, %.5f, %.5f) distance=%.5f yaw=%.5f pitch=%.5f viewport=%dx%d aspect=%.6f mouse=(left:%s right:%s delta:%.3f,%.3f scroll:%.3f) view=%s%n",
+            cameraDiagnosticFrames,
+            position.x, position.y, position.z,
+            target.x, target.y, target.z,
+            panOffset.x, panOffset.y, panOffset.z,
+            distance, getYaw(), getPitch(), projectionWidth, projectionHeight, aspect,
+            mouseInput.isLeftButtonPressed(), mouseInput.isRightButtonPressed(),
+            mouseInput.getDisplVec().x, mouseInput.getDisplVec().y, mouseInput.getScrollDelta(),
+            java.util.Arrays.toString(viewValues));
     }
 
     public Matrix4f getViewMatrix() {
@@ -662,9 +738,56 @@ public class Camera {
     public Matrix4f getProjectionMatrix() {
         return projectionMatrix;
     }
+
+    public ViewSnapshot captureViewSnapshot() { return new ViewSnapshot(this); }
+
+    public void restoreViewSnapshot(ViewSnapshot snapshot) {
+        if (snapshot == null) return;
+        mode = snapshot.mode;
+        position.set(snapshot.position);
+        target.set(snapshot.target);
+        panOffset.set(snapshot.panOffset);
+        distance = snapshot.distance;
+        yaw = snapshot.yaw;
+        pitch = snapshot.pitch;
+        roll = snapshot.roll;
+        flyYaw = snapshot.flyYaw;
+        flyPitch = snapshot.flyPitch;
+        isFlyingToLocation = false;
+        isResetting = false;
+        isJourneyingToBlackHole = false;
+        isSprinting = false;
+        if (mode == CameraMode.FLY) updateFlyVectors();
+        updateViewMatrix();
+    }
     
     public Vector3f getPosition() {
         return position;
+    }
+
+    /** Re-centres orbit mode on a world-space point, preserving the approach side. */
+    public void focusAtWorldPoint(Vector3f worldPoint, float orbitDistance) {
+        if (worldPoint == null || !Float.isFinite(worldPoint.x)
+                || !Float.isFinite(worldPoint.y) || !Float.isFinite(worldPoint.z)) return;
+
+        Vector3f outward = new Vector3f(position).sub(worldPoint);
+        if (outward.lengthSquared() < 1.0e-6f) outward.set(worldPoint);
+        if (outward.lengthSquared() < 1.0e-6f || !Float.isFinite(outward.lengthSquared()))
+            outward.set(0.0f, 0.0f, 1.0f);
+        outward.normalize();
+
+        isFlyingToLocation = false;
+        isJourneyingToBlackHole = false;
+        isResetting = false;
+        mode = CameraMode.ORBIT;
+        target.set(worldPoint);
+        panOffset.zero();
+        distance = Math.max(minDistance, Math.min(maxDistance, orbitDistance));
+        yaw = (float) Math.toDegrees(Math.atan2(outward.x, outward.z));
+        pitch = (float) Math.toDegrees(Math.asin(Math.max(-1.0f, Math.min(1.0f, outward.y))));
+        roll = 0.0f;
+        updatePosition();
+        updateViewMatrix();
     }
 
     /** World-space camera axes, derived from the inverted view matrix —
@@ -672,18 +795,18 @@ public class Camera {
      *  setup. Used to build a plane facing the camera for particle formations. */
     public Vector3f getRightVector() {
         Matrix4f invView = new Matrix4f(viewMatrix).invert();
-        return new Vector3f(invView.m00(), invView.m10(), invView.m20()).normalize();
+        return new Vector3f(invView.m00(), invView.m01(), invView.m02()).normalize();
     }
 
     public Vector3f getUpVector() {
         Matrix4f invView = new Matrix4f(viewMatrix).invert();
-        return new Vector3f(invView.m01(), invView.m11(), invView.m21()).normalize();
+        return new Vector3f(invView.m10(), invView.m11(), invView.m12()).normalize();
     }
 
     public Vector3f getForwardVector() {
         Matrix4f invView = new Matrix4f(viewMatrix).invert();
-        // Camera looks down -Z in view space, so forward in world space is -column2.
-        return new Vector3f(-invView.m02(), -invView.m12(), -invView.m22()).normalize();
+        // JOML stores matrix columns as mX0/mX1/mX2; local -Z is world -column 2.
+        return new Vector3f(-invView.m20(), -invView.m21(), -invView.m22()).normalize();
     }
     
     public CameraMode getMode() {
@@ -715,8 +838,9 @@ public class Camera {
     }
 
     public void setPitch(float newPitch) {
-        // Clamp pitch to avoid gimbal lock
-        newPitch = Math.max(-89.0f, Math.min(89.0f, newPitch));
+        // Exact pole views are safe because updateViewMatrix selects a fallback
+        // up vector when the view direction is parallel to world up.
+        newPitch = Math.max(-90.0f, Math.min(90.0f, newPitch));
         
         if (mode == CameraMode.ORBIT) {
             this.pitch = newPitch;

@@ -4,6 +4,8 @@ import org.joml.Vector3f;
 
 import com.climasim.core.Camera;
 import com.climasim.visualization.CelestialRenderer;
+import com.climasim.ui.UIManager;
+import com.climasim.ui.UILayoutManager;
 
 import imgui.ImGui;
 import imgui.flag.ImGuiWindowFlags;
@@ -51,15 +53,7 @@ public class PlanetViewPanel {
             tickAnimation(deltaTime);
         }
 
-        float screenW = ImGui.getMainViewport().getWorkSizeX();
-        float screenH = ImGui.getMainViewport().getWorkSizeY();
-
-        float panelW = screenW;
-        float panelH = 90;
-
-        ImGui.setNextWindowPos(0, screenH - panelH);
-        ImGui.setNextWindowSize(panelW, panelH);
-        ImGui.setNextWindowBgAlpha(0.88f);
+        UIManager.applyPanelBounds(UIManager.getInstance().getUILayoutManager().get().rightContent);
 
         int flags = ImGuiWindowFlags.NoResize
                   | ImGuiWindowFlags.NoMove
@@ -68,29 +62,32 @@ public class PlanetViewPanel {
 
         if (ImGui.begin("##PlanetViewBar", flags)) {
 
-            ImGui.setCursorPosY(ImGui.getCursorPosY() + 6);
+            float rowWidth = ImGui.getContentRegionAvailX();
+            if (ImGui.button("Back to Globe", rowWidth, 28.0f))
+                UIManager.getInstance().returnToGlobe();
+            ImGui.separator();
+            float pairWidth = UILayoutManager.buttonWidth(rowWidth, 2, ImGui.getStyle().getItemSpacingX());
+            float planetWidth = UILayoutManager.buttonWidth(rowWidth, 3, ImGui.getStyle().getItemSpacingX());
 
             // Earth button
             boolean earthSelected = (viewingEarth && !viewingMoon && selectedPlanetIndex == -1);
             if (earthSelected) ImGui.pushStyleColor(imgui.flag.ImGuiCol.Button, 0.2f, 0.5f, 0.9f, 1.0f);
-            if (ImGui.button("Earth##home", 100, 60)) {
+            if (ImGui.button("Earth##home", pairWidth, 34)) {
                 selectEarth();
             }
             if (earthSelected) ImGui.popStyleColor();
 
-            ImGui.sameLine(0, 8);
+            ImGui.sameLine();
             
             // Moon button - NEW!
             boolean moonSelected = viewingMoon;
             if (moonSelected) ImGui.pushStyleColor(imgui.flag.ImGuiCol.Button, 0.8f, 0.4f, 0.1f, 1.0f);
-            if (ImGui.button("Moon##moon", 100, 60)) {
+            if (ImGui.button("Moon##moon", pairWidth, 34)) {
                 selectMoon();
             }
             if (moonSelected) ImGui.popStyleColor();
 
-            ImGui.sameLine(0, 12);
-            ImGui.separator();
-            ImGui.sameLine(0, 12);
+            ImGui.spacing();
 
             // Planet buttons
             for (int i = 0; i < 5; i++) {
@@ -102,7 +99,7 @@ public class PlanetViewPanel {
 
                 String label = PLANET_NAMES[i] + "##p" + i;
 
-                if (ImGui.button(label, 100, 60)) {
+                if (ImGui.button(label, planetWidth, 34)) {
                     selectPlanet(i);
                 }
 
@@ -110,23 +107,21 @@ public class PlanetViewPanel {
                     ImGui.popStyleColor();
                 }
 
-                if (i < 4) ImGui.sameLine(0, 8);
+                if (i % 3 != 2 && i < 4) ImGui.sameLine();
             }
             
             // Black Hole button
-            ImGui.sameLine(0, 12);
-            ImGui.separator();
-            ImGui.sameLine(0, 12);
+            ImGui.spacing();
 
             if (blackHoleActive) {
                 ImGui.pushStyleColor(imgui.flag.ImGuiCol.Button, 0.05f, 0.0f, 0.15f, 1.0f);
-                if (ImGui.button("Black Hole##bh", 110, 60)) {
+                if (ImGui.button("Black Hole##bh", rowWidth, 34)) {
                     blackHoleActive = false;
                     onBlackHoleToggle(false);
                 }
                 ImGui.popStyleColor();
             } else {
-                if (ImGui.button("Black Hole##bh", 110, 60)) {
+                if (ImGui.button("Black Hole##bh", rowWidth, 34)) {
                     blackHoleActive = true;
                     selectedPlanetIndex = -1;
                     viewingEarth = false;
@@ -135,10 +130,14 @@ public class PlanetViewPanel {
                 }
             }
 
-            // Right side info
-            float infoX = screenW - 260;
-            ImGui.sameLine();
-            ImGui.setCursorPosX(infoX);
+            ImGui.spacing();
+            if (ImGui.button("Satellite Pollution", rowWidth, 34)) {
+                com.climasim.state.StateManager.getInstance().enableSatellitePollution(true);
+                UIManager.getInstance().setActivePanel("satellites");
+            }
+
+            ImGui.spacing();
+            ImGui.separator();
             ImGui.beginGroup();
             
             if (viewingMoon) {
@@ -176,6 +175,8 @@ public class PlanetViewPanel {
     public void setBlackHoleCallback(java.util.function.Consumer<Boolean> callback) {
         this.blackHoleCallback = callback;
     }
+
+    public void resetBlackHoleToggle() { blackHoleActive = false; }
 
     private void onBlackHoleToggle(boolean active) {
         if (blackHoleCallback != null) {

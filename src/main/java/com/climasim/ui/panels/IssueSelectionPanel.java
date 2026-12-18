@@ -10,6 +10,9 @@ import imgui.flag.ImGuiCol;
 import imgui.flag.ImGuiStyleVar;
 import imgui.type.ImInt;
 import java.util.List;
+import com.climasim.ui.UIManager;
+import com.climasim.ui.UILayoutManager;
+import com.climasim.ui.ClimateIssueOption;
 
 /**
  * Issue selection panel - Shows climate issues around globe
@@ -26,10 +29,10 @@ public class IssueSelectionPanel {
 
     public void render() {
         int year = stateManager.getSelectedYear();
+        UILayoutManager.Rect rail = UIManager.getInstance().getUILayoutManager().get().leftPrimary;
 
         // Header panel
-        ImGui.setNextWindowPos(10, 10);
-        ImGui.setNextWindowSize(400, 100);
+        UIManager.applyPanelBounds(new UILayoutManager.Rect(rail.x, rail.y, rail.width, 90.0f));
 
         if (ImGui.begin("Climate Issues - " + year, ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove)) {
             ImGui.text(" Major Climate Issues in " + year);
@@ -40,10 +43,25 @@ public class IssueSelectionPanel {
         ImGui.end();
 
         // Issues list panel
-        ImGui.setNextWindowPos(10, 120);
-        ImGui.setNextWindowSize(400, 400);
+        float footerHeight = 48.0f;
+        float listY = rail.y + 96.0f;
+        float listHeight = Math.max(100.0f, rail.bottom() - listY - footerHeight - 6.0f);
+        UIManager.applyPanelBounds(new UILayoutManager.Rect(rail.x, listY, rail.width, listHeight));
 
         if (ImGui.begin("Available Issues", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove)) {
+            ImGui.text("Explore a climate issue");
+            float pickerWidth = UILayoutManager.buttonWidth(ImGui.getContentRegionAvailX(), 2,
+                ImGui.getStyle().getItemSpacingX());
+            for (int i = 0; i < ClimateIssueOption.all().size(); i++) {
+                ClimateIssueOption option = ClimateIssueOption.all().get(i);
+                if (ImGui.button(option.label(), pickerWidth, 28.0f)) {
+                    UIManager.getInstance().activateClimateIssue(
+                        option.panelName(), option.particleLayer(), null);
+                }
+                if ((i & 1) == 0) ImGui.sameLine();
+            }
+            ImGui.separator();
+
             // Get real climate issues from DataManager
             List<ClimateIssue> issues = dataManager.getClimateIssuesForYear(year);
 
@@ -53,7 +71,7 @@ public class IssueSelectionPanel {
                     // Create button with issue title
                     String buttonText = getIssueIcon(issue.getId()) + " " + issue.getTitle();
 
-                    if (ImGui.button(buttonText, 350, 35)) {
+                    if (ImGui.button(buttonText, ImGui.getContentRegionAvailX(), 35)) {
                         stateManager.setSelectedIssue(issue);
                         stateManager.showIssueDeepDive();
                     }
@@ -105,11 +123,11 @@ public class IssueSelectionPanel {
         ImGui.end();
 
         // Navigation
-        ImGui.setNextWindowPos(10, ImGui.getMainViewport().getWorkSizeY() - 60);
-        ImGui.setNextWindowSize(200, 50);
+        UIManager.applyPanelBounds(new UILayoutManager.Rect(
+            rail.x, rail.bottom() - footerHeight, rail.width, footerHeight));
 
         if (ImGui.begin("Navigation##issues", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize)) {
-            if (ImGui.button("← Back to Globe")) {
+            if (ImGui.button("Back to Globe")) {
                 stateManager.startMainView();
             }
         }

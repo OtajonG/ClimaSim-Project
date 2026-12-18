@@ -95,7 +95,7 @@ public class PolarIceRenderer {
     private boolean enabled = false;
     private boolean showNorth = true;
     private boolean showSouth = true;
-    private static final float EARTH_RADIUS = 1.21f;
+    private static final float EARTH_RADIUS = com.climasim.globe.GeoMath.EARTH_RADIUS * 1.01f;
     private final Random rng = new Random(77);
 
     public PolarIceRenderer(PointShader shader, PolarIceData data) {
@@ -243,17 +243,22 @@ public class PolarIceRenderer {
             for (int s = 0; s <= CAP_SEGMENTS; s++) {
                 float phi = (float)(2.0 * Math.PI * s / CAP_SEGMENTS);
                 
-                float x = sinAngle * (float) Math.cos(phi);
-                float z = sinAngle * (float) Math.sin(phi);
-                float y = isNorth ? cosAngle : -cosAngle;
+                double latitude = isNorth
+                    ? 90.0 - Math.toDegrees(angle)
+                    : -90.0 + Math.toDegrees(angle);
+                double longitude = Math.toDegrees(phi) - 180.0;
+                Vector3f geoPosition = com.climasim.globe.GeoMath.latLonToPosition(
+                    latitude, longitude, 1.0f);
+                float x = geoPosition.x;
+                float y = geoPosition.y;
+                float z = geoPosition.z;
                 
-                // FIXED UV MAPPING for polar stereographic images
-                // Map the dome onto a circle in texture space
-                // t goes from 0 (pole) to 1 (edge)
-                // phi goes around the circle
-                float radius = t;  // 0 at center, 1 at edge
-                float u = 0.5f + radius * 0.5f * (float) Math.cos(phi);
-                float v = 0.5f + radius * 0.5f * (float) Math.sin(phi);
+                // NSIDC charts are viewed from the corresponding pole. The
+                // screen-right axis reverses between north and south views, so
+                // project geographic east/west with a hemisphere-aware sign.
+                float mapRadius = (float) (Math.tan(angle * 0.5)
+                    / Math.tan(Math.toRadians(35.0) * 0.5));
+                org.joml.Vector2f uv = geographicToTextureUv(isNorth, longitude, mapRadius);
                 
                 verts[vi++] = x * EARTH_RADIUS;
                 verts[vi++] = y * EARTH_RADIUS;
@@ -261,24 +266,37 @@ public class PolarIceRenderer {
                 verts[vi++] = x;
                 verts[vi++] = y;
                 verts[vi++] = z;
-                verts[vi++] = u;
-                verts[vi++] = v;
+                verts[vi++] = uv.x;
+                verts[vi++] = uv.y;
             }
         }
         
         System.out.println(" Built " + (isNorth ? "NORTH" : "SOUTH") + " cap mesh");
         System.out.println("   Center Y: " + String.format("%.3f", verts[1]));
         
-        // Build indices (same as before)
+        // Radial rows run pole-to-edge. North grows southward and uses the
+        // standard U/V outward order; the south cap reverses radial orientation.
         for (int r = 0; r < CAP_RINGS; r++) {
             for (int s = 0; s < CAP_SEGMENTS; s++) {
                 int base = r * (CAP_SEGMENTS + 1) + s;
-                indices[ii++] = base;
-                indices[ii++] = base + CAP_SEGMENTS + 1;
-                indices[ii++] = base + 1;
-                indices[ii++] = base + 1;
-                indices[ii++] = base + CAP_SEGMENTS + 1;
-                indices[ii++] = base + CAP_SEGMENTS + 2;
+                int nextRing = base + CAP_SEGMENTS + 1;
+                int nextAngle = base + 1;
+                int nextRingAngle = base + CAP_SEGMENTS + 2;
+                if (isNorth) {
+                    indices[ii++] = base;
+                    indices[ii++] = nextRing;
+                    indices[ii++] = nextAngle;
+                    indices[ii++] = nextAngle;
+                    indices[ii++] = nextRing;
+                    indices[ii++] = nextRingAngle;
+                } else {
+                    indices[ii++] = base;
+                    indices[ii++] = nextAngle;
+                    indices[ii++] = nextRing;
+                    indices[ii++] = nextAngle;
+                    indices[ii++] = nextRingAngle;
+                    indices[ii++] = nextRing;
+                }
             }
         }
         
@@ -323,11 +341,44 @@ public class PolarIceRenderer {
         }
     }
 
+    /**
+     * Map longitude onto the NSIDC polar chart axes. STB leaves image row zero
+     * at texture v=0, so these V signs also preserve the chart's top/bottom
+     * orientation. The opposite U signs keep east and west aligned when viewed
+     * from opposite sides of the globe.
+     */
+    static org.joml.Vector2f geographicToTextureUv(boolean isNorth, double longitudeDegrees,
+                                                    float radialFraction) {
+        float radius = Math.max(0.0f, Math.min(1.0f, radialFraction)) * 0.5f;
+        double longitude = Math.toRadians(longitudeDegrees);
+        float east = (float) Math.sin(longitude);
+        float primeMeridian = (float) Math.cos(longitude);
+        float u = 0.5f + (isNorth ? -radius * east : radius * east);
+        float v = 0.5f + (isNorth ? radius * primeMeridian : -radius * primeMeridian);
+        return new org.joml.Vector2f(u, v);
+    }
+
     public void setYear(int year) {
         System.out.println("━━━ PolarIceRenderer.setYear(" + year + ") ━━━");
         this.displayYear = year;
         meltN = iceData.getMeltFraction(year, PolarIceData.NORTH);
         meltS = iceData.getMeltFraction(year, PolarIceData.SOUTH);
+        if (year > 2025) {
+            com.climasim.core.ClimatePrediction prediction =
+                com.climasim.core.ClimateModel.getInstance().getCurrentPrediction();
+            if (prediction != null && prediction.getArcticIceExtent() >= 0.0) {
+                meltN = Math.max(0.0f, Math.min(1.0f,
+                    1.0f - (float) prediction.getArcticIceExtent() / iceData.getBaselineNorth()));
+                if (prediction.getForecast() != null) {
+                    com.climasim.ml.ClimateForecastEngine.Estimate south = prediction.getForecast().estimate(
+                        com.climasim.ml.ClimateForecastEngine.Indicator.POLAR_ICE_SOUTH);
+                    if (south != null) {
+                        meltS = Math.max(0.0f, Math.min(1.0f,
+                            1.0f - (float) south.value() / iceData.getBaselineSouth()));
+                    }
+                }
+            }
+        }
         loadSatelliteImages(year);
         System.out.println("━━━ Year loaded successfully ━━━");
     }
@@ -354,22 +405,46 @@ public class PolarIceRenderer {
 
     public void render(Matrix4f view, Matrix4f proj, Vector3f sunPos, Matrix4f globeModel) {
         if (!enabled) return;
-        
-        if (showNorth) {
-            renderIceCap(true, view, proj, sunPos, meltN, globeModel);
-        }
-        if (showSouth) {
-            renderIceCap(false, view, proj, sunPos, meltS, globeModel);
+
+        boolean depthTestWasEnabled = org.lwjgl.opengl.GL11.glIsEnabled(GL_DEPTH_TEST);
+        boolean cullWasEnabled = org.lwjgl.opengl.GL11.glIsEnabled(GL_CULL_FACE);
+        boolean blendWasEnabled = org.lwjgl.opengl.GL11.glIsEnabled(GL_BLEND);
+        boolean depthMaskWasEnabled = org.lwjgl.opengl.GL11.glGetBoolean(org.lwjgl.opengl.GL11.GL_DEPTH_WRITEMASK);
+        int previousProgram = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL20.GL_CURRENT_PROGRAM);
+        int previousVao = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_VERTEX_ARRAY_BINDING);
+        int previousActiveTexture = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL13.GL_ACTIVE_TEXTURE);
+        glActiveTexture(GL_TEXTURE0);
+        int previousTexture0Binding = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_TEXTURE_BINDING_2D);
+        glActiveTexture(previousActiveTexture);
+        int blendSrcRgb = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL14.GL_BLEND_SRC_RGB);
+        int blendDstRgb = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL14.GL_BLEND_DST_RGB);
+        int blendSrcAlpha = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL14.GL_BLEND_SRC_ALPHA);
+        int blendDstAlpha = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL14.GL_BLEND_DST_ALPHA);
+        try {
+            glEnable(GL_DEPTH_TEST);
+            glEnable(GL_BLEND);
+            glDisable(GL_CULL_FACE);
+            org.lwjgl.opengl.GL11.glDepthMask(false);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+            if (showNorth) renderIceCap(true, view, proj, sunPos, meltN, globeModel);
+            if (showSouth) renderIceCap(false, view, proj, sunPos, meltS, globeModel);
+        } finally {
+            org.lwjgl.opengl.GL11.glDepthMask(depthMaskWasEnabled);
+            org.lwjgl.opengl.GL14.glBlendFuncSeparate(
+                blendSrcRgb, blendDstRgb, blendSrcAlpha, blendDstAlpha);
+            if (depthTestWasEnabled) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
+            if (cullWasEnabled) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE);
+            if (blendWasEnabled) glEnable(GL_BLEND); else glDisable(GL_BLEND);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, previousTexture0Binding);
+            glActiveTexture(previousActiveTexture);
+            glBindVertexArray(previousVao);
+            glUseProgram(previousProgram);
         }
     }
 
     private void renderIceCap(boolean isNorth, Matrix4f view, Matrix4f proj, Vector3f sunPos, float meltFraction, Matrix4f globeModel) {
-        // Disable depth test to render on top of Earth
-        glDisable(GL_DEPTH_TEST);
-        glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        glDisable(GL_CULL_FACE);
-        
         glUseProgram(iceCapShader);
         
         // Use globe's model matrix
@@ -410,7 +485,6 @@ public class PolarIceRenderer {
         }
         
         glUseProgram(0);
-        glEnable(GL_DEPTH_TEST); // Re-enable
     }
 
     private int buildShaderProgram(String vs, String fs) {

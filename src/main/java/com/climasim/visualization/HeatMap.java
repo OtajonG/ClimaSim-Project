@@ -168,14 +168,7 @@ public class HeatMap {
     }
     
     private Vector3f latLonToSphere(double latitude, double longitude, float radius) {
-        double lat = Math.toRadians(latitude);
-        double lon = Math.toRadians(longitude);
-        
-        float x = (float) (radius * Math.cos(lat) * Math.cos(lon));
-        float y = (float) (radius * Math.sin(lat));
-        float z = (float) (-radius * Math.cos(lat) * Math.sin(lon));
-        
-        return new Vector3f(x, y, z);
+        return com.climasim.globe.GeoMath.latLonToPosition(latitude, longitude, radius);
     }
     
     
@@ -194,24 +187,36 @@ public class HeatMap {
     public void render(Matrix4f viewMatrix, Matrix4f projectionMatrix, Matrix4f modelMatrix) {
         if (!enabled || particleCount == 0) return;
         
-        glDisable(GL_DEPTH_TEST);
-        glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-        
-        pointShader.use();
-        pointShader.setView(viewMatrix);
-        pointShader.setProjection(projectionMatrix);
-        pointShader.setPointSize(particleSize);
-        pointShader.setGlowFactor(0.7f);
-        
-        glBindVertexArray(vao);
-        glDrawArrays(GL_POINTS, 0, particleCount);
-        glBindVertexArray(0);
-        
-        pointShader.unbind();
-        
-        glDisable(GL_BLEND);
-        glEnable(GL_DEPTH_TEST);
+        boolean depthTestWasEnabled = org.lwjgl.opengl.GL11.glIsEnabled(GL_DEPTH_TEST);
+        boolean blendWasEnabled = org.lwjgl.opengl.GL11.glIsEnabled(GL_BLEND);
+        boolean depthMaskWasEnabled = org.lwjgl.opengl.GL11.glGetBoolean(org.lwjgl.opengl.GL11.GL_DEPTH_WRITEMASK);
+        int previousProgram = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL20.GL_CURRENT_PROGRAM);
+        int previousVao = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_VERTEX_ARRAY_BINDING);
+        int blendSrc = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_BLEND_SRC);
+        int blendDst = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_BLEND_DST);
+        try {
+            glEnable(GL_DEPTH_TEST);
+            glEnable(GL_BLEND);
+            org.lwjgl.opengl.GL11.glDepthMask(false);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+
+            pointShader.use();
+            pointShader.setModel(modelMatrix);
+            pointShader.setView(viewMatrix);
+            pointShader.setProjection(projectionMatrix);
+            pointShader.setPointSize(particleSize);
+            pointShader.setGlowFactor(0.7f);
+
+            glBindVertexArray(vao);
+            glDrawArrays(GL_POINTS, 0, particleCount);
+        } finally {
+            org.lwjgl.opengl.GL30.glBindVertexArray(previousVao);
+            org.lwjgl.opengl.GL20.glUseProgram(previousProgram);
+            org.lwjgl.opengl.GL11.glDepthMask(depthMaskWasEnabled);
+            glBlendFunc(blendSrc, blendDst);
+            if (blendWasEnabled) glEnable(GL_BLEND); else glDisable(GL_BLEND);
+            if (depthTestWasEnabled) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
+        }
     }
 
     // Keep old signature for compatibility

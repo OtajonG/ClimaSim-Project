@@ -29,11 +29,25 @@ public final class RotationProbe {
         rotationAtTag.clear();
     }
 
+    public static long currentFrame() { return frameCounter; }
+
+    public static void markStage(String stage) {
+        if (Boolean.getBoolean("climasim.debug.matrixTrace")) {
+            long stageFrame = stage.startsWith("update-") ? frameCounter + 1 : frameCounter;
+            System.out.printf("[MATRIX-TRACE][frame %d] stage=%s%n", stageFrame, stage);
+        }
+    }
+
     public static void snapshot(String tag, Matrix4f m, float rotationY) {
         float[] buf = new float[16];
         m.get(buf);
         snapshots.put(tag, buf);
         rotationAtTag.put(tag, rotationY);
+        if (Boolean.getBoolean("climasim.debug.matrixTrace")
+                && ("earth-upload".equals(tag) || "city-labels".equals(tag))) {
+            System.out.printf("[MATRIX-TRACE][frame %d] %s rotationY=%.6f floats=%s%n",
+                frameCounter, tag, rotationY, java.util.Arrays.toString(buf));
+        }
         if (frameCounter % LOG_EVERY_N_FRAMES == 0) {
             System.out.printf("[ROT-PROBE][frame %d][%s] rotation.y=%.4f checksum=%.6f%n",
                 frameCounter, tag, rotationY, checksum(buf));
@@ -45,19 +59,18 @@ public final class RotationProbe {
             Matrix4f globeModel, float rotationY) {
         float[] anchor = com.climasim.visualization.ClimateParticleVisualizer.getAnchorLatLon("London");
         if (anchor == null) return;
-        double phi = Math.toRadians(90.0 - anchor[0]);
-        double theta = Math.toRadians(anchor[1] + 180.0);
-        org.joml.Vector4f local = new org.joml.Vector4f(
-            (float)(Math.sin(phi) * Math.cos(theta)),
-            (float)  Math.cos(phi),
-            (float)(Math.sin(phi) * Math.sin(theta)), 1f);
+        org.joml.Vector3f anchorPosition = com.climasim.globe.GeoMath.latLonToPosition(
+            anchor[0], anchor[1], 1.0f);
+        org.joml.Vector4f local = new org.joml.Vector4f(anchorPosition, 1f);
         org.joml.Vector4f anchorWorld4 = globeModel.transform(new org.joml.Vector4f(local));
 
         org.joml.Vector3f cityWorld = null;
         for (var city : cityRenderer.getCities()) {
             if ("London".equals(city.name)) {
                 org.joml.Vector4f cw = new org.joml.Vector4f(
-                    city.localPos.x * 1.2f, city.localPos.y * 1.2f, city.localPos.z * 1.2f, 1f);
+                    city.localPos.x * com.climasim.globe.GeoMath.EARTH_RADIUS,
+                    city.localPos.y * com.climasim.globe.GeoMath.EARTH_RADIUS,
+                    city.localPos.z * com.climasim.globe.GeoMath.EARTH_RADIUS, 1f);
                 globeModel.transform(cw);
                 cityWorld = new org.joml.Vector3f(cw.x, cw.y, cw.z);
                 break;
@@ -83,40 +96,56 @@ public final class RotationProbe {
             com.climasim.globe.CityLabelRenderer cityRenderer,
             Matrix4f globeModel, float rotationY) {
 
-        // Find London particle
-        org.joml.Vector3f particleWorld = null;
+        // A location has many particles, and each layer deliberately jitters its
+        // coordinates. Validate the particle's stored anchor against the exact
+        // lat/lon used to create it; comparing it directly with the fixed city
+        // label measures that intentional jitter, not matrix/rotation drift.
+        com.climasim.visualization.ClimateParticleVisualizer.DataParticle londonParticle = null;
         for (var p : viz.getActiveParticles()) {
             if ("London".equals(p.location)) {
-                org.joml.Vector4f w = globeModel.transform(
-                    new org.joml.Vector4f(p.basePosition.x, p.basePosition.y, p.basePosition.z, 1f));
-                particleWorld = new org.joml.Vector3f(w.x, w.y, w.z);
+                londonParticle = p;
                 break;
             }
         }
-        if (particleWorld == null) return;
+        if (londonParticle == null) return;
 
-        // Find London city label
-        org.joml.Vector3f cityWorld = null;
+        com.climasim.globe.CityLabelRenderer.City londonCity = null;
         for (var city : cityRenderer.getCities()) {
             if ("London".equals(city.name)) {
-                org.joml.Vector4f w = new org.joml.Vector4f(
-                    city.localPos.x * 1.2f, city.localPos.y * 1.2f, city.localPos.z * 1.2f, 1f);
-                globeModel.transform(w);
-                cityWorld = new org.joml.Vector3f(w.x, w.y, w.z);
+                londonCity = city;
                 break;
             }
         }
-        if (cityWorld == null) return;
+        if (londonCity == null) return;
 
-        float delta = particleWorld.distance(cityWorld);
+        float particleRadius = londonParticle.basePosition.length();
+        org.joml.Vector3f expectedLocal = com.climasim.globe.GeoMath.latLonToPosition(
+            londonParticle.lat, londonParticle.lon, particleRadius);
+        org.joml.Vector3f actualWorld = globeModel.transformPosition(londonParticle.basePosition, new org.joml.Vector3f());
+        org.joml.Vector3f expectedWorld = globeModel.transformPosition(expectedLocal, new org.joml.Vector3f());
+        float delta = actualWorld.distance(expectedWorld);
+
+        org.joml.Vector3f particleDirection = new org.joml.Vector3f(actualWorld)
+            .sub(globeModel.m30(), globeModel.m31(), globeModel.m32()).normalize();
+        org.joml.Vector3f cityLocal = new org.joml.Vector3f(londonCity.localPos)
+            .mul(com.climasim.globe.GeoMath.EARTH_RADIUS);
+        org.joml.Vector3f cityWorld = globeModel.transformPosition(cityLocal, new org.joml.Vector3f());
+        org.joml.Vector3f cityDirection = cityWorld
+            .sub(globeModel.m30(), globeModel.m31(), globeModel.m32()).normalize();
+        float geographicOffset = particleDirection.distance(cityDirection);
+
+        org.joml.Vector3f markerWorld = globeModel.transformPosition(londonParticle.position, new org.joml.Vector3f());
+        float markerLabelSeparation = markerWorld.distance(actualWorld);
         maxDeltaSeen = Math.max(maxDeltaSeen, delta);
 
         if (frameCounter - lastPrintFrame >= 30) {
             lastPrintFrame = frameCounter;
-            System.out.printf("[LONDON-DELTA] frame=%d rotY=%.4f delta=%.6f maxSeen=%.6f%n",
-                frameCounter, rotationY, delta, maxDeltaSeen);
+            System.out.printf("[LONDON-DELTA] frame=%d rotY=%.4f delta=%.6f maxSeen=%.6f layer=%s particleLatLon=(%.5f,%.5f) cityLatLon=(%.5f,%.5f) particleCityChord=%.6f markerLabelSeparation=%.6f%n",
+                frameCounter, rotationY, delta, maxDeltaSeen, londonParticle.dataType,
+                londonParticle.lat, londonParticle.lon, londonCity.lat, londonCity.lon,
+                geographicOffset, markerLabelSeparation);
             if (delta > 0.001f) {
-                System.out.println("  *** NONZERO DELTA — particle and city-label positions have diverged ***");
+                System.out.println("  *** PARTICLE ANCHOR DOES NOT MATCH ITS STORED LAT/LON ***");
             }
         }
     }
@@ -143,8 +172,18 @@ public final class RotationProbe {
             }
             float[] other = e.getValue();
             float maxDiff = 0f;
-            for (int i = 0; i < 16; i++)
+            boolean bitIdentical = true;
+            for (int i = 0; i < 16; i++) {
                 maxDiff = Math.max(maxDiff, Math.abs(firstMat[i] - other[i]));
+                bitIdentical &= Float.floatToIntBits(firstMat[i]) == Float.floatToIntBits(other[i]);
+            }
+
+            if (("earth-upload".equals(firstTag) && "city-labels".equals(e.getKey())
+                    || "city-labels".equals(firstTag) && "earth-upload".equals(e.getKey()))
+                    && !bitIdentical) {
+                System.out.println("[ROT-PROBE] earth-upload and city-labels are not bit-identical on frame "
+                    + frameCounter + " (maxDiff=" + maxDiff + ")");
+            }
 
             if (maxDiff > 1e-5f) {
                 System.out.println("========================================");

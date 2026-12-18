@@ -2,26 +2,59 @@ package com.climasim.visualization;
 
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
+import java.nio.ByteBuffer;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Random;
 
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
+import org.joml.Vector4f;
 import static org.lwjgl.opengl.GL11.GL_BLEND;
+import static org.lwjgl.opengl.GL11.GL_CCW;
 import static org.lwjgl.opengl.GL11.GL_CULL_FACE;
+import static org.lwjgl.opengl.GL11.GL_CULL_FACE_MODE;
+import static org.lwjgl.opengl.GL11.GL_DEPTH_FUNC;
+import static org.lwjgl.opengl.GL11.GL_DEPTH_WRITEMASK;
 import static org.lwjgl.opengl.GL11.GL_DEPTH_TEST;
 import static org.lwjgl.opengl.GL11.GL_FLOAT;
+import static org.lwjgl.opengl.GL11.GL_FRONT_FACE;
+import static org.lwjgl.opengl.GL11.GL_LESS;
 import static org.lwjgl.opengl.GL11.GL_ONE;
 import static org.lwjgl.opengl.GL11.GL_ONE_MINUS_SRC_ALPHA;
 import static org.lwjgl.opengl.GL11.GL_POINTS;
+import static org.lwjgl.opengl.GL11.GL_RGBA;
+import static org.lwjgl.opengl.GL11.GL_RGBA8;
 import static org.lwjgl.opengl.GL11.GL_SRC_ALPHA;
+import static org.lwjgl.opengl.GL11.GL_SCISSOR_TEST;
+import static org.lwjgl.opengl.GL11.GL_TEXTURE_2D;
+import static org.lwjgl.opengl.GL11.GL_TEXTURE_BINDING_2D;
+import static org.lwjgl.opengl.GL11.GL_TEXTURE_MAG_FILTER;
+import static org.lwjgl.opengl.GL11.GL_TEXTURE_MIN_FILTER;
+import static org.lwjgl.opengl.GL11.GL_TEXTURE_WRAP_S;
+import static org.lwjgl.opengl.GL11.GL_TEXTURE_WRAP_T;
+import static org.lwjgl.opengl.GL11.GL_TRIANGLE_STRIP;
 import static org.lwjgl.opengl.GL11.GL_TRIANGLES;
 import static org.lwjgl.opengl.GL11.GL_UNSIGNED_INT;
+import static org.lwjgl.opengl.GL11.GL_UNSIGNED_BYTE;
 import static org.lwjgl.opengl.GL11.glBlendFunc;
+import static org.lwjgl.opengl.GL11.glBindTexture;
+import static org.lwjgl.opengl.GL11.glCopyTexSubImage2D;
+import static org.lwjgl.opengl.GL11.glCullFace;
+import static org.lwjgl.opengl.GL11.glDepthFunc;
 import static org.lwjgl.opengl.GL11.glDepthMask;
 import static org.lwjgl.opengl.GL11.glDisable;
 import static org.lwjgl.opengl.GL11.glDrawArrays;
 import static org.lwjgl.opengl.GL11.glDrawElements;
 import static org.lwjgl.opengl.GL11.glEnable;
+import static org.lwjgl.opengl.GL11.glGetBoolean;
+import static org.lwjgl.opengl.GL11.glGetInteger;
+import static org.lwjgl.opengl.GL11.glGenTextures;
+import static org.lwjgl.opengl.GL11.glIsEnabled;
+import static org.lwjgl.opengl.GL11.glFrontFace;
+import static org.lwjgl.opengl.GL11.glTexImage2D;
+import static org.lwjgl.opengl.GL11.glTexParameteri;
 import static org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER;
 import static org.lwjgl.opengl.GL15.GL_DYNAMIC_DRAW;
 import static org.lwjgl.opengl.GL15.GL_ELEMENT_ARRAY_BUFFER;
@@ -31,7 +64,15 @@ import static org.lwjgl.opengl.GL15.glBufferData;
 import static org.lwjgl.opengl.GL15.glBufferSubData;
 import static org.lwjgl.opengl.GL15.glDeleteBuffers;
 import static org.lwjgl.opengl.GL15.glGenBuffers;
+import static org.lwjgl.opengl.GL14.GL_BLEND_DST_ALPHA;
+import static org.lwjgl.opengl.GL14.GL_BLEND_DST_RGB;
+import static org.lwjgl.opengl.GL14.GL_BLEND_SRC_ALPHA;
+import static org.lwjgl.opengl.GL14.GL_BLEND_SRC_RGB;
+import static org.lwjgl.opengl.GL14.glBlendFuncSeparate;
 import static org.lwjgl.opengl.GL20.GL_FRAGMENT_SHADER;
+import static org.lwjgl.opengl.GL20.GL_COMPILE_STATUS;
+import static org.lwjgl.opengl.GL20.GL_LINK_STATUS;
+import static org.lwjgl.opengl.GL20.GL_CURRENT_PROGRAM;
 import static org.lwjgl.opengl.GL20.GL_VERTEX_SHADER;
 import static org.lwjgl.opengl.GL20.glAttachShader;
 import static org.lwjgl.opengl.GL20.glCompileShader;
@@ -40,10 +81,16 @@ import static org.lwjgl.opengl.GL20.glCreateShader;
 import static org.lwjgl.opengl.GL20.glDeleteProgram;
 import static org.lwjgl.opengl.GL20.glDeleteShader;
 import static org.lwjgl.opengl.GL20.glEnableVertexAttribArray;
+import static org.lwjgl.opengl.GL20.glGetProgramInfoLog;
+import static org.lwjgl.opengl.GL20.glGetProgrami;
+import static org.lwjgl.opengl.GL20.glGetShaderInfoLog;
+import static org.lwjgl.opengl.GL20.glGetShaderi;
 import static org.lwjgl.opengl.GL20.glGetUniformLocation;
 import static org.lwjgl.opengl.GL20.glLinkProgram;
 import static org.lwjgl.opengl.GL20.glShaderSource;
 import static org.lwjgl.opengl.GL20.glUniform1f;
+import static org.lwjgl.opengl.GL20.glUniform1i;
+import static org.lwjgl.opengl.GL20.glUniform2f;
 import static org.lwjgl.opengl.GL20.glUniform3f;
 import static org.lwjgl.opengl.GL20.glUniformMatrix4fv;
 import static org.lwjgl.opengl.GL20.glUseProgram;
@@ -51,6 +98,14 @@ import static org.lwjgl.opengl.GL20.glVertexAttribPointer;
 import static org.lwjgl.opengl.GL30.glBindVertexArray;
 import static org.lwjgl.opengl.GL30.glDeleteVertexArrays;
 import static org.lwjgl.opengl.GL30.glGenVertexArrays;
+import static org.lwjgl.opengl.GL30.GL_VERTEX_ARRAY_BINDING;
+import static org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER_BINDING;
+import static org.lwjgl.opengl.GL11.GL_LINEAR;
+import static org.lwjgl.opengl.GL11.glDeleteTextures;
+import static org.lwjgl.opengl.GL13.GL_ACTIVE_TEXTURE;
+import static org.lwjgl.opengl.GL13.GL_TEXTURE0;
+import static org.lwjgl.opengl.GL13.glActiveTexture;
+import static org.lwjgl.opengl.GL12.GL_CLAMP_TO_EDGE;
 import static org.lwjgl.system.MemoryUtil.memAllocFloat;
 import static org.lwjgl.system.MemoryUtil.memAllocInt;
 import static org.lwjgl.system.MemoryUtil.memFree;
@@ -67,9 +122,7 @@ import com.climasim.globe.SphereRenderer;
  * - Accretion disk (10,000 particles, realistic temperature gradient)
  * - Relativistic jets (high-energy particle beams)
  * - Hawking radiation (quantum glow at event horizon)
- * - Gravitational lensing (visual light bending - simplified)
- * 
- * NO TEXTURES NEEDED - 100% procedurally generated!
+ * - Gravitational lensing (framebuffer-sampled light bending and procedural plasma)
  */
 public class BlackHoleRenderer {
     
@@ -108,7 +161,12 @@ public class BlackHoleRenderer {
 
     private int diskRingShaderProgram;
     private int diskRingVao, diskRingVbo, diskRingEbo, diskRingIndexCount;
-    private int photonRingVao, photonRingVbo, photonRingEbo, photonRingIndexCount;
+    private int lensingShaderProgram;
+    private int lensingVao, lensingVbo, lensingSceneTexture;
+    private int lensingTextureWidth, lensingTextureHeight;
+    private static final float DISK_TILT_RADIANS = (float) Math.toRadians(12.0);
+    private static final float DISK_INNER_RADIUS_SCALE = 1.72f;
+    private static final float DISK_OUTER_RADIUS_SCALE = 4.2f;
     
     // Relativistic jets (ENHANCED)
     private int jetVao, jetVbo;
@@ -144,6 +202,9 @@ public class BlackHoleRenderer {
         this.eventHorizonSphere = new SphereRenderer(64);
         
         createBlackHoleShader();
+        createDiskRingShader();
+        createLensingShader();
+        createLensingQuad();
         generateAccretionDisk();
         generateJets();
         generatePhotonSphere();
@@ -162,83 +223,66 @@ public class BlackHoleRenderer {
     // BLACK HOLE SHADER (for event horizon)
     // =========================================================================
     private void createBlackHoleShader() {
-        String vertexCode =
-            "#version 330 core\n" +
-            "layout(location = 0) in vec3 aPos;\n" +
-            "layout(location = 1) in vec3 aNormal;\n" +
-            "out vec3 FragPos;\n" +
-            "out vec3 Normal;\n" +
-            "uniform mat4 model;\n" +
-            "uniform mat4 view;\n" +
-            "uniform mat4 projection;\n" +
-            "void main() {\n" +
-            "    FragPos = vec3(model * vec4(aPos, 1.0));\n" +
-            "    Normal = mat3(transpose(inverse(model))) * aNormal;\n" +
-            "    gl_Position = projection * view * vec4(FragPos, 1.0);\n" +
-            "}\n";
-        
-        String fragmentCode =
-            "#version 330 core\n" +
-            "in vec3 FragPos;\n" +
-            "in vec3 Normal;\n" +
-            "out vec4 FragColor;\n" +
-            "uniform vec3 viewPos;\n" +
-            "uniform float time;\n" +
-            "void main() {\n" +
-            "    // Event horizon is pure black\n" +
-            "    vec3 viewDir = normalize(viewPos - FragPos);\n" +
-            // FIX: was 1.0 - max(dot(V,N), 0.0). If the camera ends up close to or
-            // inside eventHorizonRadius (e.g. during the black-hole camera journey),
-            // dot(V,N) goes negative across most/all of the visible surface, max(...,0)
-            // floors it to 0, and rim becomes 1.0 EVERYWHERE — that's the solid blue
-            // sphere in the screenshot. abs() keeps the core black whether the camera
-            // sees the normal from outside (dot ≈ +1) or from inside/behind (dot ≈ -1);
-            // only genuinely grazing angles (dot ≈ 0) light up, regardless of where the
-            // camera actually is.
-            "    float dotVN = dot(viewDir, normalize(Normal));\n" +
-            "    float rim = 1.0 - abs(dotVN);\n" +
-            "    \n" +
-            "    // Subtle quantum glow at edge (Hawking radiation)\n" +
-            "    vec3 rimGlow = vec3(0.55, 0.65, 1.0) * pow(rim, 5.0) * 0.6;\n" +
-            "    FragColor = vec4(rimGlow, 1.0);\n" +
-            "}\n";
-        
-        int vs = glCreateShader(GL_VERTEX_SHADER);
-        glShaderSource(vs, vertexCode);
-        glCompileShader(vs);
-        
-        int fs = glCreateShader(GL_FRAGMENT_SHADER);
-        glShaderSource(fs, fragmentCode);
-        glCompileShader(fs);
-        
-        blackHoleShaderProgram = glCreateProgram();
-        glAttachShader(blackHoleShaderProgram, vs);
-        glAttachShader(blackHoleShaderProgram, fs);
-        glLinkProgram(blackHoleShaderProgram);
-        
-        glDeleteShader(vs);
-        glDeleteShader(fs);
+        blackHoleShaderProgram = createProgram("black_hole.vert", "black_hole.frag");
     }
-    private void generateRingMesh(float inner, float outer, boolean isPhotonRing) {
-        int angSegs = isPhotonRing ? 96 : 160;
-        FloatBuffer verts = memAllocFloat((angSegs + 1) * 2 * 5);
-        for (int i = 0; i <= angSegs; i++) {
-            float t = (float) i / angSegs;
-            float ang = (float)(2.0 * Math.PI * t);
-            float cosA = (float) Math.cos(ang), sinA = (float) Math.sin(ang);
-            verts.put(inner * cosA).put(0.0f).put(inner * sinA).put(0.0f).put(t);
-            verts.put(outer * cosA).put(0.0f).put(outer * sinA).put(1.0f).put(t);
-        }
-        verts.flip();
 
-        IntBuffer idx = memAllocInt(angSegs * 6);
-        for (int i = 0; i < angSegs; i++) {
-            int base = i * 2;
-            idx.put(base).put(base + 1).put(base + 2);
-            idx.put(base + 1).put(base + 3).put(base + 2);
+    private void createDiskRingShader() {
+        diskRingShaderProgram = createProgram("black_hole_disk.vert", "black_hole_disk.frag");
+    }
+
+    private void createLensingShader() {
+        lensingShaderProgram = createProgram("black_hole_lensing.vert", "black_hole_lensing.frag");
+    }
+
+    private int createProgram(String vertexResource, String fragmentResource) {
+        int vertex = compileShader(GL_VERTEX_SHADER, vertexResource);
+        int fragment = compileShader(GL_FRAGMENT_SHADER, fragmentResource);
+        int program = glCreateProgram();
+        glAttachShader(program, vertex);
+        glAttachShader(program, fragment);
+        glLinkProgram(program);
+        glDeleteShader(vertex);
+        glDeleteShader(fragment);
+        if (glGetProgrami(program, GL_LINK_STATUS) == 0) {
+            String log = glGetProgramInfoLog(program);
+            glDeleteProgram(program);
+            throw new IllegalStateException("Black-hole shader link failed (" + vertexResource
+                + ", " + fragmentResource + "): " + log);
         }
-        idx.flip();
-        int indexCount = idx.remaining();
+        return program;
+    }
+
+    private int compileShader(int shaderType, String resourceName) {
+        int shader = glCreateShader(shaderType);
+        glShaderSource(shader, readShaderResource(resourceName));
+        glCompileShader(shader);
+        if (glGetShaderi(shader, GL_COMPILE_STATUS) == 0) {
+            String log = glGetShaderInfoLog(shader);
+            glDeleteShader(shader);
+            throw new IllegalStateException("Black-hole shader compile failed (" + resourceName + "): " + log);
+        }
+        return shader;
+    }
+
+    private String readShaderResource(String resourceName) {
+        String path = "/shaders/" + resourceName;
+        try (InputStream stream = BlackHoleRenderer.class.getResourceAsStream(path)) {
+            if (stream == null) throw new IllegalStateException("Missing shader resource: " + path);
+            return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new IllegalStateException("Unable to read shader resource: " + path, e);
+        }
+    }
+
+    private void generateRingMesh(float inner, float outer) {
+        int angularSegments = 192;
+        float[] vertices = AccretionDiskGeometry.createVertices(
+            inner, outer, angularSegments, DISK_TILT_RADIANS);
+        int[] indices = AccretionDiskGeometry.createIndices(angularSegments);
+        FloatBuffer verts = memAllocFloat(vertices.length);
+        verts.put(vertices).flip();
+        IntBuffer idx = memAllocInt(indices.length);
+        idx.put(indices).flip();
 
         int vao = glGenVertexArrays();
         glBindVertexArray(vao);
@@ -251,81 +295,58 @@ public class BlackHoleRenderer {
         glBufferData(GL_ELEMENT_ARRAY_BUFFER, idx, GL_STATIC_DRAW);
         memFree(idx);
 
-        glVertexAttribPointer(0, 3, GL_FLOAT, false, 5 * Float.BYTES, 0);
+        int stride = AccretionDiskGeometry.FLOATS_PER_VERTEX * Float.BYTES;
+        glVertexAttribPointer(0, 3, GL_FLOAT, false, stride, 0);
         glEnableVertexAttribArray(0);
-        glVertexAttribPointer(1, 2, GL_FLOAT, false, 5 * Float.BYTES, 3 * Float.BYTES);
+        glVertexAttribPointer(1, 3, GL_FLOAT, false, stride, 3L * Float.BYTES);
         glEnableVertexAttribArray(1);
+        glVertexAttribPointer(2, 2, GL_FLOAT, false, stride, 6L * Float.BYTES);
+        glEnableVertexAttribArray(2);
         glBindVertexArray(0);
 
-        if (isPhotonRing) {
-            photonRingVao = vao; photonRingVbo = vbo; photonRingEbo = ebo; photonRingIndexCount = indexCount;
-        } else {
-            diskRingVao = vao; diskRingVbo = vbo; diskRingEbo = ebo; diskRingIndexCount = indexCount;
-        }
+        diskRingVao = vao;
+        diskRingVbo = vbo;
+        diskRingEbo = ebo;
+        diskRingIndexCount = indices.length;
     }
-    private void createDiskRingShader() {
-        String vert = "#version 330 core\n" +
-            "layout(location=0) in vec3 aPos;\n" +
-            "layout(location=1) in vec2 aUV;\n" +
-            "out vec2 vUV;\n" +
-            "out vec3 vWorldPos;\n" +
-            "uniform mat4 model, view, projection;\n" +
-            "void main(){\n" +
-            "    vUV = aUV;\n" +
-            "    vec4 wp = model * vec4(aPos, 1.0);\n" +
-            "    vWorldPos = wp.xyz;\n" +
-            "    gl_Position = projection * view * wp;\n" +
-            "}\n";
 
-        String frag = "#version 330 core\n" +
-            "in vec2 vUV;\n" +
-            "in vec3 vWorldPos;\n" +
-            "out vec4 FragColor;\n" +
-            "uniform float time, diskRotSpeed, glowBoost, turbAmount;\n" +
-            "uniform vec3 diskCenter, viewPos;\n" +
-            "vec3 blackbody(float t) {\n" +
-            "    if (t < 0.25) { float k=t/0.25; return vec3(0.65+k*0.35, 0.08+k*0.22, 0.0); }\n" +
-            "    else if (t < 0.5) { float k=(t-0.25)/0.25; return vec3(1.0, 0.30+k*0.40, 0.0+k*0.05); }\n" +
-            "    else if (t < 0.75) { float k=(t-0.5)/0.25; return vec3(1.0, 0.70+k*0.30, 0.05+k*0.55); }\n" +
-            "    else { float k=(t-0.75)/0.25; return vec3(1.0, 1.0-k*0.05, 0.6+k*0.4); }\n" +
-            "}\n" +
-            "void main() {\n" +
-            "    float u = vUV.x;\n" +
-            "    float ang = vUV.y * 6.2831853;\n" +
-            "    vec3 baseColor = blackbody(pow(clamp(1.0-u,0.0,1.0), 0.85));\n" +
-            "    float s1 = sin(ang*9.0  + u*14.0 - time*1.6);\n" +
-            "    float s2 = sin(ang*23.0 - u*7.0  + time*2.3);\n" +
-            "    float turb = 1.0 + turbAmount * (0.35 * (0.6*s1 + 0.4*s2));\n" +
-            "    vec3 radial  = normalize(vWorldPos - diskCenter);\n" +
-            "    vec3 tangent = normalize(cross(vec3(0.0,1.0,0.0), radial)) * sign(diskRotSpeed);\n" +
-            "    vec3 toCam   = normalize(viewPos - vWorldPos);\n" +
-            "    float beamFactor = 0.55 + 0.65 * clamp(dot(tangent, toCam), -1.0, 1.0);\n" +
-            "    float edge = smoothstep(0.0, 0.07, u) * smoothstep(1.0, 0.92, u);\n" +
-            "    float brightness = turb * beamFactor;\n" +
-            "    vec3  color = baseColor * brightness * 2.2 * glowBoost;\n" +
-            "    float alpha = edge * clamp(brightness, 0.0, 1.0) * glowBoost;\n" +
-            "    FragColor = vec4(color, alpha);\n" +
-            "}\n";
+    private void createLensingQuad() {
+        float[] vertices = {-1.0f, -1.0f, 1.0f, -1.0f, -1.0f, 1.0f, 1.0f, 1.0f};
+        FloatBuffer buffer = memAllocFloat(vertices.length);
+        buffer.put(vertices).flip();
+        lensingVao = glGenVertexArrays();
+        glBindVertexArray(lensingVao);
+        lensingVbo = glGenBuffers();
+        glBindBuffer(GL_ARRAY_BUFFER, lensingVbo);
+        glBufferData(GL_ARRAY_BUFFER, buffer, GL_STATIC_DRAW);
+        memFree(buffer);
+        glVertexAttribPointer(0, 2, GL_FLOAT, false, 2 * Float.BYTES, 0);
+        glEnableVertexAttribArray(0);
+        glBindVertexArray(0);
 
-        int vs = glCreateShader(GL_VERTEX_SHADER);
-        glShaderSource(vs, vert); glCompileShader(vs);
-        int fs = glCreateShader(GL_FRAGMENT_SHADER);
-        glShaderSource(fs, frag); glCompileShader(fs);
-        diskRingShaderProgram = glCreateProgram();
-        glAttachShader(diskRingShaderProgram, vs);
-        glAttachShader(diskRingShaderProgram, fs);
-        glLinkProgram(diskRingShaderProgram);
-        glDeleteShader(vs); glDeleteShader(fs);
+        int activeTexture = glGetInteger(GL_ACTIVE_TEXTURE);
+        glActiveTexture(GL_TEXTURE0);
+        int previousBinding = glGetInteger(GL_TEXTURE_BINDING_2D);
+        lensingSceneTexture = glGenTextures();
+        glBindTexture(GL_TEXTURE_2D, lensingSceneTexture);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, (ByteBuffer) null);
+        glBindTexture(GL_TEXTURE_2D, previousBinding);
+        glActiveTexture(activeTexture);
     }
+
     private void renderRingMesh(int vao, int indexCount, Matrix4f viewMatrix, Matrix4f projectionMatrix,
                                 Vector3f camPos, float yawDeg, float glowBoost, float turbAmount) {
+        glEnable(GL_DEPTH_TEST);
         glDisable(GL_CULL_FACE);
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE);
         glDepthMask(false);
 
         Matrix4f model = new Matrix4f().translate(position).rotateY((float) Math.toRadians(yawDeg));
-
         glUseProgram(diskRingShaderProgram);
         glUniformMatrix4fv(glGetUniformLocation(diskRingShaderProgram, "model"), false, model.get(new float[16]));
         glUniformMatrix4fv(glGetUniformLocation(diskRingShaderProgram, "view"), false, viewMatrix.get(new float[16]));
@@ -341,12 +362,68 @@ public class BlackHoleRenderer {
         glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, 0);
         glBindVertexArray(0);
         glUseProgram(0);
-
         glDepthMask(true);
         glDisable(GL_BLEND);
-        glEnable(GL_CULL_FACE);
     }
-    
+
+    private void renderLensing(Matrix4f viewMatrix, Matrix4f projectionMatrix) {
+        Vector4f viewCenter = new Vector4f(position, 1.0f).mul(viewMatrix);
+        if (!(viewCenter.z < -1.0e-4f)) return;
+        Vector4f clipCenter = new Vector4f(viewCenter).mul(projectionMatrix);
+        if (!(clipCenter.w > 1.0e-5f)) return;
+
+        float centerX = clipCenter.x / clipCenter.w;
+        float centerY = clipCenter.y / clipCenter.w;
+        float shadowRadius = Math.abs(projectionMatrix.m11() * eventHorizonRadius / viewCenter.z);
+        if (!Float.isFinite(centerX) || !Float.isFinite(centerY)
+                || !Float.isFinite(shadowRadius) || shadowRadius <= 0.0f) return;
+        shadowRadius = Math.min(shadowRadius, 0.45f);
+
+        try (org.lwjgl.system.MemoryStack stack = org.lwjgl.system.MemoryStack.stackPush()) {
+            IntBuffer viewport = stack.mallocInt(4);
+            org.lwjgl.opengl.GL11.glGetIntegerv(org.lwjgl.opengl.GL11.GL_VIEWPORT, viewport);
+            int x = viewport.get(0);
+            int y = viewport.get(1);
+            int width = Math.max(viewport.get(2), 1);
+            int height = Math.max(viewport.get(3), 1);
+            float aspect = (float) width / height;
+
+            int activeTexture = glGetInteger(GL_ACTIVE_TEXTURE);
+            glActiveTexture(GL_TEXTURE0);
+            int previousTexture = glGetInteger(GL_TEXTURE_BINDING_2D);
+            try {
+                glBindTexture(GL_TEXTURE_2D, lensingSceneTexture);
+                if (width != lensingTextureWidth || height != lensingTextureHeight) {
+                    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0,
+                        GL_RGBA, GL_UNSIGNED_BYTE, (ByteBuffer) null);
+                    lensingTextureWidth = width;
+                    lensingTextureHeight = height;
+                }
+                glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, x, y, width, height);
+
+                glDisable(GL_DEPTH_TEST);
+                glDisable(GL_CULL_FACE);
+                glDisable(GL_SCISSOR_TEST);
+                glDisable(GL_BLEND);
+                glDepthMask(false);
+                glUseProgram(lensingShaderProgram);
+                glUniform2f(glGetUniformLocation(lensingShaderProgram, "centerNdc"), centerX, centerY);
+                glUniform1f(glGetUniformLocation(lensingShaderProgram, "shadowRadius"), shadowRadius);
+                glUniform1f(glGetUniformLocation(lensingShaderProgram, "viewportAspect"), aspect);
+                glUniform1f(glGetUniformLocation(lensingShaderProgram, "diskInnerScale"), DISK_INNER_RADIUS_SCALE);
+                glUniform1f(glGetUniformLocation(lensingShaderProgram, "time"), time);
+                glUniform1i(glGetUniformLocation(lensingShaderProgram, "sceneColor"), 0);
+                glBindVertexArray(lensingVao);
+                glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+                glBindVertexArray(0);
+                glUseProgram(0);
+            } finally {
+                glBindTexture(GL_TEXTURE_2D, previousTexture);
+                glActiveTexture(activeTexture);
+            }
+        }
+    }
+
     // =========================================================================
     // ACCRETION DISK (ENHANCED)
     // =========================================================================
@@ -360,8 +437,8 @@ public class BlackHoleRenderer {
         for (int i = 0; i < DISK_PARTICLES; i++) {
             diskParticleAngles[i] = rng.nextFloat() * 360.0f;
             
-            float minRadius = eventHorizonRadius * 2.5f;
-            float maxRadius = eventHorizonRadius * 15.0f;
+            float minRadius = eventHorizonRadius * DISK_INNER_RADIUS_SCALE;
+            float maxRadius = eventHorizonRadius * DISK_OUTER_RADIUS_SCALE;
             
             // Power law: more particles near inner edge
             float t = 1.0f - (float) java.lang.Math.pow(rng.nextFloat(), 0.25);
@@ -378,9 +455,8 @@ public class BlackHoleRenderer {
             // Random brightness variation
             diskParticleBrightness[i] = 0.7f + rng.nextFloat() * 0.3f;
         }
-        createDiskRingShader();
-        generateRingMesh(eventHorizonRadius * 2.2f, eventHorizonRadius * 11.0f, false);
-        generateRingMesh(eventHorizonRadius * 1.45f, eventHorizonRadius * 1.7f, true);
+        generateRingMesh(eventHorizonRadius * DISK_INNER_RADIUS_SCALE,
+                         eventHorizonRadius * DISK_OUTER_RADIUS_SCALE);
         diskVao = glGenVertexArrays();
         glBindVertexArray(diskVao);
         
@@ -522,12 +598,23 @@ public class BlackHoleRenderer {
     // =========================================================================
     public void render(Matrix4f viewMatrix, Matrix4f projectionMatrix) {
         if (!enabled) return;
-        
-        renderPhotonSphere(viewMatrix, projectionMatrix);
-        renderAccretionDisk(viewMatrix, projectionMatrix);
-        renderJets(viewMatrix, projectionMatrix);
-        renderEventHorizon(viewMatrix, projectionMatrix);
-        renderHawkingRadiation(viewMatrix, projectionMatrix);
+
+        GlStateSnapshot state = GlStateSnapshot.capture();
+        try {
+            glEnable(GL_DEPTH_TEST);
+            glDepthFunc(GL_LESS);
+            glDepthMask(true);
+            renderPhotonSphere(viewMatrix, projectionMatrix);
+            renderJets(viewMatrix, projectionMatrix);
+            renderLensing(viewMatrix, projectionMatrix);
+            renderEventHorizon(viewMatrix, projectionMatrix);
+            // Draw the translucent disk after the horizon depth pass: near-side
+            // plasma passes in front, while far-side plasma fails against the shadow.
+            renderAccretionDisk(viewMatrix, projectionMatrix);
+            renderHawkingRadiation(viewMatrix, projectionMatrix);
+        } finally {
+            state.restore();
+        }
     }
     
     // -------------------------------------------------------------------------
@@ -535,6 +622,8 @@ public class BlackHoleRenderer {
     // -------------------------------------------------------------------------
     private void renderEventHorizon(Matrix4f viewMatrix, Matrix4f projectionMatrix) {
         glEnable(GL_DEPTH_TEST);
+        glDepthMask(true);
+        glDisable(GL_CULL_FACE); // The journey camera can pass inside the horizon.
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         
@@ -575,8 +664,9 @@ public class BlackHoleRenderer {
             float z = position.z + radius * (float) java.lang.Math.sin(angleRad);
             
             // Temperature gradient (inverse with radius)
-            float temp = 1.0f - ((radius - eventHorizonRadius * 2.5f) / (eventHorizonRadius * 12.5f));
-            temp = (float) java.lang.Math.pow(temp, 0.7);
+            float temp = 1.0f - (radius - eventHorizonRadius * DISK_INNER_RADIUS_SCALE)
+                / (eventHorizonRadius * (DISK_OUTER_RADIUS_SCALE - DISK_INNER_RADIUS_SCALE));
+            temp = (float) java.lang.Math.pow(Math.max(0.0f, Math.min(1.0f, temp)), 0.68);
             
             Vector3f color = getRealisticDiskColor(temp);
             
@@ -591,18 +681,15 @@ public class BlackHoleRenderer {
         Vector3f camPos = new Vector3f();
         new Matrix4f(viewMatrix).invert().getTranslation(camPos);
 
-        renderRingMesh(diskRingVao, diskRingIndexCount, viewMatrix, projectionMatrix, camPos, diskRotation * 0.15f, 1.25f, 1.3f);
-        renderRingMesh(photonRingVao, photonRingIndexCount, viewMatrix, projectionMatrix, camPos, diskRotation * 0.35f, 2.8f, 0.2f);
+        renderRingMesh(diskRingVao, diskRingIndexCount, viewMatrix, projectionMatrix,
+            camPos, diskRotation * 0.15f, 1.8f, 1.0f);
         
-        glDisable(GL_DEPTH_TEST);
+        glEnable(GL_DEPTH_TEST);
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+        glDepthMask(false);
         
-        pointShader.use();
-        pointShader.setView(viewMatrix);
-        pointShader.setProjection(projectionMatrix);
-        pointShader.setPointSize(12.0f);
-        pointShader.setGlowFactor(0.95f);
+        configureWorldPointShader(viewMatrix, projectionMatrix, 12.0f, 0.95f);
         
         glBindVertexArray(diskVao);
         glBindBuffer(GL_ARRAY_BUFFER, diskVbo);
@@ -614,6 +701,7 @@ public class BlackHoleRenderer {
         pointShader.unbind();
         
         glDisable(GL_BLEND);
+        glDepthMask(true);
         glEnable(GL_DEPTH_TEST);
     }
     
@@ -656,11 +744,7 @@ public class BlackHoleRenderer {
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE);
         
-        pointShader.use();
-        pointShader.setView(viewMatrix);
-        pointShader.setProjection(projectionMatrix);
-        pointShader.setPointSize(5.0f);
-        pointShader.setGlowFactor(0.95f);
+        configureWorldPointShader(viewMatrix, projectionMatrix, 5.0f, 0.95f);
         
         glBindVertexArray(jetVao);
         glBindBuffer(GL_ARRAY_BUFFER, jetVbo);
@@ -700,11 +784,7 @@ public class BlackHoleRenderer {
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE);
         
-        pointShader.use();
-        pointShader.setView(viewMatrix);
-        pointShader.setProjection(projectionMatrix);
-        pointShader.setPointSize(3.0f);
-        pointShader.setGlowFactor(0.9f);
+        configureWorldPointShader(viewMatrix, projectionMatrix, 3.0f, 0.9f);
         
         glBindVertexArray(photonVao);
         glBindBuffer(GL_ARRAY_BUFFER, photonVbo);
@@ -747,11 +827,7 @@ public class BlackHoleRenderer {
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE);
         
-        pointShader.use();
-        pointShader.setView(viewMatrix);
-        pointShader.setProjection(projectionMatrix);
-        pointShader.setPointSize(4.0f);
-        pointShader.setGlowFactor(0.8f);
+        configureWorldPointShader(viewMatrix, projectionMatrix, 4.0f, 0.8f);
         
         glBindVertexArray(hawkingVao);
         glBindBuffer(GL_ARRAY_BUFFER, hawkingVbo);
@@ -769,6 +845,18 @@ public class BlackHoleRenderer {
     // -------------------------------------------------------------------------
     // REALISTIC accretion disk color (based on black body radiation)
     // -------------------------------------------------------------------------
+    private void configureWorldPointShader(Matrix4f viewMatrix, Matrix4f projectionMatrix,
+                                           float pointSize, float glowFactor) {
+        pointShader.use();
+        // Particle positions are already in world space. Without this assignment,
+        // the shared shader's zero-initialized model matrix makes clip coordinates undefined.
+        pointShader.setMatrix4f("model", new Matrix4f());
+        pointShader.setView(viewMatrix);
+        pointShader.setProjection(projectionMatrix);
+        pointShader.setPointSize(pointSize);
+        pointShader.setGlowFactor(glowFactor);
+    }
+
     private Vector3f getRealisticDiskColor(float temperature) {
         // temp: 0 = cool outer, 1 = ultra-hot inner
         
@@ -820,15 +908,81 @@ public class BlackHoleRenderer {
     public void cleanup() {
         eventHorizonSphere.cleanup();
         glDeleteProgram(blackHoleShaderProgram);
+        glDeleteProgram(lensingShaderProgram);
+        glDeleteVertexArrays(lensingVao);
+        glDeleteBuffers(lensingVbo);
         glDeleteVertexArrays(diskVao);
         glDeleteBuffers(diskVbo);
         glDeleteVertexArrays(jetVao);
         glDeleteBuffers(jetVbo);
         glDeleteVertexArrays(photonVao);
         glDeleteBuffers(photonVbo);
+        glDeleteVertexArrays(hawkingVao);
+        glDeleteBuffers(hawkingVbo);
         glDeleteProgram(diskRingShaderProgram);
         glDeleteVertexArrays(diskRingVao); glDeleteBuffers(diskRingVbo); glDeleteBuffers(diskRingEbo);
-        glDeleteVertexArrays(photonRingVao); glDeleteBuffers(photonRingVbo); glDeleteBuffers(photonRingEbo);
+        glDeleteTextures(lensingSceneTexture);
         System.out.println("BlackHoleRenderer cleaned up");
+    }
+
+    /** Captures state this pass changes so returning to Earth is deterministic. */
+    private static final class GlStateSnapshot {
+        private final boolean depthTest;
+        private final boolean blend;
+        private final boolean cullFace;
+        private final boolean scissorTest;
+        private final boolean depthWrite;
+        private final int depthFunction;
+        private final int blendSrcRgb;
+        private final int blendDstRgb;
+        private final int blendSrcAlpha;
+        private final int blendDstAlpha;
+        private final int cullFaceMode;
+        private final int frontFace;
+        private final int currentProgram;
+        private final int vertexArray;
+        private final int arrayBuffer;
+
+        private GlStateSnapshot() {
+            depthTest = glIsEnabled(GL_DEPTH_TEST);
+            blend = glIsEnabled(GL_BLEND);
+            cullFace = glIsEnabled(GL_CULL_FACE);
+            scissorTest = glIsEnabled(GL_SCISSOR_TEST);
+            depthWrite = glGetBoolean(GL_DEPTH_WRITEMASK);
+            depthFunction = glGetInteger(GL_DEPTH_FUNC);
+            blendSrcRgb = glGetInteger(GL_BLEND_SRC_RGB);
+            blendDstRgb = glGetInteger(GL_BLEND_DST_RGB);
+            blendSrcAlpha = glGetInteger(GL_BLEND_SRC_ALPHA);
+            blendDstAlpha = glGetInteger(GL_BLEND_DST_ALPHA);
+            cullFaceMode = glGetInteger(GL_CULL_FACE_MODE);
+            frontFace = glGetInteger(GL_FRONT_FACE);
+            currentProgram = glGetInteger(GL_CURRENT_PROGRAM);
+            vertexArray = glGetInteger(GL_VERTEX_ARRAY_BINDING);
+            arrayBuffer = glGetInteger(GL_ARRAY_BUFFER_BINDING);
+        }
+
+        static GlStateSnapshot capture() {
+            return new GlStateSnapshot();
+        }
+
+        void restore() {
+            setEnabled(GL_DEPTH_TEST, depthTest);
+            setEnabled(GL_BLEND, blend);
+            setEnabled(GL_CULL_FACE, cullFace);
+            setEnabled(GL_SCISSOR_TEST, scissorTest);
+            glDepthMask(depthWrite);
+            glDepthFunc(depthFunction);
+            glBlendFuncSeparate(blendSrcRgb, blendDstRgb, blendSrcAlpha, blendDstAlpha);
+            glCullFace(cullFaceMode);
+            glFrontFace(frontFace);
+            glUseProgram(currentProgram);
+            glBindVertexArray(vertexArray);
+            glBindBuffer(GL_ARRAY_BUFFER, arrayBuffer);
+        }
+
+        private static void setEnabled(int capability, boolean enabled) {
+            if (enabled) glEnable(capability);
+            else glDisable(capability);
+        }
     }
 }

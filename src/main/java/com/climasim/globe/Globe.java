@@ -9,6 +9,7 @@ import org.joml.Vector2f;
 import org.joml.Vector3f;
 import static org.lwjgl.opengl.GL11.GL_BACK;
 import static org.lwjgl.opengl.GL11.GL_BLEND;
+import static org.lwjgl.opengl.GL11.GL_CCW;
 import static org.lwjgl.opengl.GL11.GL_CULL_FACE;
 import static org.lwjgl.opengl.GL11.GL_DEPTH_TEST;
 import static org.lwjgl.opengl.GL11.GL_FLOAT;
@@ -24,6 +25,7 @@ import static org.lwjgl.opengl.GL11.glDepthMask;
 import static org.lwjgl.opengl.GL11.glDisable;
 import static org.lwjgl.opengl.GL11.glDrawElements;
 import static org.lwjgl.opengl.GL11.glEnable;
+import static org.lwjgl.opengl.GL11.glFrontFace;
 import static org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER;
 import static org.lwjgl.opengl.GL15.GL_ELEMENT_ARRAY_BUFFER;
 import static org.lwjgl.opengl.GL15.GL_STATIC_DRAW;
@@ -52,6 +54,8 @@ import com.climasim.data.models.OceanPHData;
  */
 public class Globe {
 
+    private static boolean uniformDiagnosticsLogged;
+
     private int vao, vbo, ebo;
     private int vertexCount, indexCount;
     private GlobeShader shader;
@@ -67,9 +71,11 @@ public class Globe {
     // iceCapReduction intentionally not added yet — see note below
 
     private boolean explorerMode = true;
+    private boolean scientificView;
+    private boolean nightSideEnabled;
     // REALISTIC EARTH PARAMETERS
-    private static final int ULTRA_SEGMENTS = 400;
-    private static final float RADIUS = 1.2f;
+    private static final int ULTRA_SEGMENTS = GeoMath.MESH_RINGS;
+    private static final float RADIUS = GeoMath.EARTH_RADIUS;
     // DYNAMIC LIGHTING SYSTEM
     //private Vector3f sunPosition = new Vector3f(3.0f, 2.0f, 3.0f);
     //private Vector3f sunPosition = new Vector3f(500.0f, 200.0f, 100.0f);
@@ -124,6 +130,7 @@ public class Globe {
     // ANIMATION AND DYNAMICS
     private float timeAccumulator = 0.0f;
     private float earthRotationSpeed = 0.5f;
+    private boolean rotationPaused;
     private Random random = new Random();
 
     // VERTEX DATA
@@ -136,6 +143,12 @@ public class Globe {
     private int atmosphereIndexCount;
 
     public Globe() {
+        this(true);
+    }
+
+    /** Headless state-only constructor used by render-state regression tests. */
+    public Globe(boolean initializeGraphics) {
+        if (!initializeGraphics) return;
         System.out.println("Creating TEXTURE-BASED Realistic Earth Globe...");
         System.out.println("Using real satellite imagery for accurate geography");
         System.out.println("Ultra-high detail: " + ULTRA_SEGMENTS + " segments");
@@ -171,9 +184,19 @@ public class Globe {
 
      public void setExplorerMode(boolean explorer) {
         this.explorerMode = explorer;
+        this.nightSideEnabled = !explorer;
+        this.nightSideVisibility = explorer ? 0.0f : 1.0f;
     }
  
     public boolean isExplorerMode() { return explorerMode; }
+    public void setNightSideEnabled(boolean enabled) {
+        nightSideEnabled = enabled;
+        explorerMode = !enabled;
+        nightSideVisibility = enabled ? 1.0f : 0.0f;
+    }
+    public boolean isNightSideEnabled() { return nightSideEnabled; }
+    public void setScientificView(boolean scientific) { scientificView = scientific; }
+    public boolean isScientificView() { return scientificView; }
 
     private void generateTextureBasedSphere() {
         int rings = ULTRA_SEGMENTS;
@@ -188,12 +211,13 @@ public class Globe {
                 double phi = java.lang.Math.PI * r / rings;
                 double theta = 2.0 * java.lang.Math.PI * s / sectors;
 
-                float x = (float) (java.lang.Math.sin(phi) * java.lang.Math.cos(theta));
-                float y = (float) (java.lang.Math.cos(phi));
-                float z = (float) (java.lang.Math.sin(phi) * java.lang.Math.sin(theta));
+                Vector3f meshPosition = GeoMath.meshVertexPosition(r, s, rings, sectors, RADIUS);
+                float x = meshPosition.x / RADIUS;
+                float y = meshPosition.y / RADIUS;
+                float z = meshPosition.z / RADIUS;
 
                 // We don't need fake mathematical elevation anymore! The shader handles it.
-                double longitude = theta - Math.PI;  // convert back from the [0, 2π] theta convention to signed longitude
+                double longitude = theta - Math.PI;
                 double latitude = (Math.PI / 2.0) - phi;
                 float elevation = generateTextureElevation(longitude, latitude);
                 float moisture  = generateTextureMoisture(longitude, latitude);
@@ -230,15 +254,17 @@ public class Globe {
                 vertices[idx++] = uFinal;
                 vertices[idx++] = v;
 
-                float tx = (float) (-java.lang.Math.sin(theta));
+                // Tangent points toward increasing U/east for the right-handed
+                // geographic mapping; V increases southward, so B = T x N.
+                float tx = (float) (-java.lang.Math.cos(theta));
                 float ty = 0.0f;
-                float tz = (float) (java.lang.Math.cos(theta));
+                float tz = (float) (java.lang.Math.sin(theta));
                 vertices[idx++] = tx;
                 vertices[idx++] = ty;
                 vertices[idx++] = tz;
 
                 Vector3f tangent = new Vector3f(tx, ty, tz);
-                Vector3f bitangent = new Vector3f(normal).cross(tangent);
+                Vector3f bitangent = new Vector3f(tangent).cross(normal);
                 vertices[idx++] = bitangent.x;
                 vertices[idx++] = bitangent.y;
                 vertices[idx++] = bitangent.z;
@@ -255,6 +281,8 @@ public class Globe {
                 int current = r * (sectors + 1) + s;
                 int next = current + sectors + 1;
 
+                // With U increasing east and V increasing south, these orders
+                // produce outward-facing CCW triangles on the +Z hemisphere.
                 indices[indIdx++] = current;
                 indices[indIdx++] = next;
                 indices[indIdx++] = current + 1;
@@ -301,12 +329,10 @@ public class Globe {
         int idx = 0;
         for (int r = 0; r <= rings; r++) {
             for (int s = 0; s <= sectors; s++) {
-                double phi = java.lang.Math.PI * r / rings;
-                double theta = 2.0 * java.lang.Math.PI * s / sectors;
-
-                float x = (float) (java.lang.Math.sin(phi) * java.lang.Math.cos(theta));
-                float y = (float) (java.lang.Math.cos(phi));
-                float z = (float) (java.lang.Math.sin(phi) * java.lang.Math.sin(theta));
+                Vector3f spherePosition = GeoMath.meshVertexPosition(r, s, rings, sectors, 1.0f);
+                float x = spherePosition.x;
+                float y = spherePosition.y;
+                float z = spherePosition.z;
 
                 atmosphereVertices[idx++] = x * atmosphereRadius;
                 atmosphereVertices[idx++] = y * atmosphereRadius;
@@ -397,13 +423,15 @@ public class Globe {
 
         rotation.x = 0.0f;
 
-        // Positive accumulation — no double-negative.
-        // buildModelMatrix uses rotation.y directly; no negation anywhere.
-        rotation.y += earthRotationSpeed * deltaTime;
+        // With +Z at longitude 0 and +X at longitude +90, positive JOML Y
+        // rotation moves the prime meridian eastward across the front hemisphere.
+        if (!rotationPaused) rotation.y += earthRotationSpeed * deltaTime;
         if (rotation.y >= 360.0f) rotation.y -= 360.0f;
         if (rotation.y <    0.0f) rotation.y += 360.0f;
 
-        cloudOffset.x += cloudSpeed * deltaTime * 0.005f;
+        // animUV = uv + cloudOffset, so a decreasing offset moves cloud features
+        // toward increasing U (east), matching rather than opposing globe spin.
+        cloudOffset.x -= cloudSpeed * deltaTime * 0.005f;
         cloudOffset.y  = 0.0f;
 
         // tiltAngle is constant (23.5f set at init). Compute seasonal variation for shaders only.
@@ -413,6 +441,11 @@ public class Globe {
     }
     
     public void render(Matrix4f viewMatrix, Matrix4f projectionMatrix, float brightness) {
+        render(viewMatrix, projectionMatrix, brightness, getModelMatrix());
+    }
+
+    public void render(Matrix4f viewMatrix, Matrix4f projectionMatrix, float brightness,
+                       Matrix4f modelSnapshot) {
         // Enable advanced OpenGL features
         glEnable(GL_DEPTH_TEST);
         glDepthMask(true);  // ← CRITICAL: ensure depth writing is ON
@@ -420,6 +453,7 @@ public class Globe {
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         glEnable(GL_CULL_FACE);
+        glFrontFace(GL_CCW);
         glCullFace(GL_BACK);
 
         shader.use();
@@ -432,13 +466,20 @@ public class Globe {
 
         // 1. BUILD the model matrix
         // 1. BUILD the model matrix (single source of truth)
-        Matrix4f modelMatrix = getModelMatrix();
+        Matrix4f modelMatrix = new Matrix4f(modelSnapshot);
         // 3. Pass matrices to shader
         shader.setMatrix4f("model", modelMatrix);
+        if (Boolean.getBoolean("climasim.debug.matrixTrace")) {
+            System.out.printf("[MATRIX-TRACE][frame %d] Earth glUniformMatrix4fv(model) floats=%s%n",
+                com.climasim.debug.RotationProbe.currentFrame(), java.util.Arrays.toString(modelMatrix.get(new float[16])));
+        }
+        com.climasim.debug.RotationProbe.snapshot("earth-upload", modelMatrix, rotation.y);
         shader.setMatrix4f("view", viewMatrix);
         shader.setMatrix4f("projection", projectionMatrix);
 
         shader.setFloat("explorerMode", explorerMode ? 1.0f : 0.0f);
+        shader.setFloat("nightSideVisibility", nightSideVisibility);
+        shader.setFloat("scientificView", scientificView ? 1.0f : 0.0f);
         // ===== ALL SHADER UNIFORMS (RESTORED - these were missing!) =====
         
         // Lighting
@@ -504,6 +545,11 @@ public class Globe {
         // Bind all Earth textures
         material.bind(shader);
 
+        if (Boolean.getBoolean("climasim.debug.globeUniforms") && !uniformDiagnosticsLogged) {
+            shader.debugLogUniforms("model", "view", "projection", "sunPosition");
+            uniformDiagnosticsLogged = true;
+        }
+
         // Render main Earth
         glBindVertexArray(vao);
         glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, 0);
@@ -515,19 +561,28 @@ public class Globe {
         
     }
     private Matrix4f buildModelMatrix() {
-        return new Matrix4f()
-            .translate(position)
-            .rotateZ((float) Math.toRadians(tiltAngle))
-            .rotateY((float) Math.toRadians(rotation.y))   // the only sign that matters
-            .scale(scale);
+        return GeoMath.globeModel(position, tiltAngle, rotation.y, scale);
     }
  
     public Matrix4f getModelMatrix() {
         return buildModelMatrix();  // ONE public entry point — no variants
     }
 
+    /**
+     * Builds a child object's model matrix from a transform expressed in the
+     * globe's local space. Use this for independently rendered labels/markers
+     * so they inherit the globe's position, tilt, spin, and scale exactly once.
+     */
+    public Matrix4f getChildModelMatrix(Matrix4f childLocalMatrix) {
+        return getModelMatrix().mul(new Matrix4f(childLocalMatrix));
+    }
+
 
     public void renderAtmosphere(Matrix4f viewMatrix, Matrix4f projectionMatrix) {
+        renderAtmosphere(viewMatrix, projectionMatrix, getModelMatrix());
+    }
+
+    public void renderAtmosphere(Matrix4f viewMatrix, Matrix4f projectionMatrix, Matrix4f modelSnapshot) {
         org.lwjgl.opengl.GL11.glEnable(org.lwjgl.opengl.GL11.GL_POLYGON_OFFSET_FILL);
         org.lwjgl.opengl.GL11.glPolygonOffset(-1.0f, -1.0f);
         glEnable(GL_BLEND);
@@ -542,7 +597,7 @@ public class Globe {
         // 1.012 = thin enough to not look like a ring, big enough to show limb glow
         float atmScale = 1.015f;
  
-        Matrix4f modelMatrix = getModelMatrix().scale(atmScale);
+        Matrix4f modelMatrix = new Matrix4f(modelSnapshot).scale(atmScale);
  
         shader.setMatrix4f("model", modelMatrix);
         shader.setMatrix4f("view", viewMatrix);
@@ -553,6 +608,8 @@ public class Globe {
         invView.getTranslation(cameraPos);
         shader.setVector3f("viewPos", cameraPos);
         shader.setFloat("explorerMode",      explorerMode ? 1.0f : 0.0f);
+        shader.setFloat("nightSideVisibility", nightSideVisibility);
+        shader.setFloat("scientificView", scientificView ? 1.0f : 0.0f);
         shader.setFloat("displacementScale", 0.0f);
         shader.setFloat("atmospherePass", 1.0f);
         shader.setVector3f("sunPosition", sunPosition);
@@ -712,6 +769,8 @@ public class Globe {
     public void setCityLightIntensity(float intensity) { this.cityLightIntensity = intensity; }
     public float getEarthRotationSpeed() { return earthRotationSpeed; }
     public void setEarthRotationSpeed(float speed) { this.earthRotationSpeed = speed; }
+    public void setRotationPaused(boolean paused) { this.rotationPaused = paused; }
+    public boolean isRotationPaused() { return rotationPaused; }
     public Vector3f getPosition() { return position; }
     public void setPosition(Vector3f position) { this.position.set(position); }
     public Vector3f getRotation() { return rotation; }

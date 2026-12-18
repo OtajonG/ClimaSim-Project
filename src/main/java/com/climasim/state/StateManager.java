@@ -2,12 +2,16 @@ package com.climasim.state;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashSet;
+import java.util.Collection;
+import java.util.Set;
 
 import com.climasim.data.models.ClimateIssue;
 import com.climasim.data.models.ClimateTopic;
 import com.climasim.data.models.Solution;
 import com.climasim.data.models.SolutionType;
 import com.climasim.data.models.SubIssue;
+import com.climasim.ml.ClimateForecastEngine;
 
 /**
  * Manages the application's current state and context (e.g., selected year).
@@ -22,12 +26,16 @@ public class StateManager {
     private static StateManager instance;
 
     private AppState currentState;
+    private AppViewMode activeViewMode = AppViewMode.WELCOME;
 
     // --- Application Context Data ---
     private int selectedYear = 2024;
     private ClimateIssue selectedIssue;
     private SubIssue selectedSubIssue;
     private Solution selectedSolution;
+    private ClimateForecastEngine.Scenario forecastScenario = ClimateForecastEngine.Scenario.SSP245;
+    private final Set<String> activeMitigationSolutions = new LinkedHashSet<>();
+    private long forecastConfigurationRevision;
 
     // Visualization flags
     private boolean temperatureVisualizationActive = false;
@@ -77,10 +85,20 @@ public class StateManager {
 
     public AppState getCurrentState() { return currentState; }
 
+    public AppViewMode getActiveViewMode() { return activeViewMode; }
+
+    public void setActiveViewMode(AppViewMode mode) {
+        if (mode != null) activeViewMode = mode;
+    }
+
     public void setState(AppState newState) {
         if (this.currentState != newState) {
             AppState oldState = this.currentState;
             this.currentState = newState;
+            if (newState == AppState.WELCOME) activeViewMode = AppViewMode.WELCOME;
+            else if (activeViewMode == AppViewMode.WELCOME
+                    && newState != AppState.LOADING && newState != AppState.ERROR)
+                activeViewMode = AppViewMode.GLOBE;
             System.out.println("State transition: " + oldState + " -> " + newState);
             if (newState == AppState.MAIN_GLOBE || newState == AppState.MAIN_VIEW)
                 this.selectedIssue = null;
@@ -103,6 +121,7 @@ public class StateManager {
     public void showSettings()           { setState(AppState.SETTINGS); }
 
     public void returnToWelcome() {
+        activeViewMode = AppViewMode.WELCOME;
         this.selectedIssue    = null;
         this.selectedSubIssue = null;
         this.selectedSolution = null;
@@ -115,6 +134,32 @@ public class StateManager {
     public ClimateIssue getSelectedIssue()    { return selectedIssue; }
     public SubIssue     getSelectedSubIssue() { return selectedSubIssue; }
     public Solution     getSelectedSolution() { return selectedSolution; }
+    public ClimateForecastEngine.Scenario getForecastScenario() { return forecastScenario; }
+    public void setForecastScenario(ClimateForecastEngine.Scenario scenario) {
+        if (scenario != null && scenario != this.forecastScenario) {
+            this.forecastScenario = scenario;
+            forecastConfigurationRevision++;
+        }
+    }
+    public long getForecastConfigurationRevision() { return forecastConfigurationRevision; }
+    public Set<String> getActiveMitigationSolutions() { return Set.copyOf(activeMitigationSolutions); }
+    public boolean isMitigationSolutionActive(String name) { return activeMitigationSolutions.contains(name); }
+    public void toggleMitigationSolution(String name) {
+        if (name == null || name.isBlank()) return;
+        if (!activeMitigationSolutions.remove(name)) activeMitigationSolutions.add(name);
+        forecastConfigurationRevision++;
+    }
+    public void setActiveMitigationSolutions(Collection<String> names) {
+        activeMitigationSolutions.clear();
+        if (names != null) names.stream().filter(n -> n != null && !n.isBlank()).forEach(activeMitigationSolutions::add);
+        forecastConfigurationRevision++;
+    }
+    public void resetMitigationSolutions() {
+        if (!activeMitigationSolutions.isEmpty()) {
+            activeMitigationSolutions.clear();
+            forecastConfigurationRevision++;
+        }
+    }
     public boolean      hasYearSelected()     { return this.selectedYear != 0; }
     public boolean      hasIssueSelected()    { return this.selectedIssue != null; }
     public boolean      hasSubIssueSelected() { return this.selectedSubIssue != null; }

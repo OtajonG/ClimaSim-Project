@@ -4,6 +4,7 @@ import com.climasim.state.AppState;
 import com.climasim.state.StateManager;
 import com.climasim.data.DataManager;
 import com.climasim.data.models.*;
+import com.climasim.ui.UIManager;
 import imgui.ImGui;
 import imgui.flag.ImGuiWindowFlags;
 import imgui.flag.ImGuiCol;
@@ -31,20 +32,12 @@ public class DataVisualizationPanel {
             return;
         }
 
-        ImGui.setNextWindowPos(10, 10);
-        ImGui.setNextWindowSize(700, 80);
-
-        if (ImGui.begin("Climate Data Analysis", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove)) {
-            ImGui.text(" " + selectedIssue.getTitle());
-            ImGui.separator();
-            ImGui.text("Real climate data from NASA, NOAA, NSIDC, and EM-DAT");
-        }
-        ImGui.end();
-
-        ImGui.setNextWindowPos(10, 100);
-        ImGui.setNextWindowSize(700, 500);
+        UIManager.applyPanelBounds(UIManager.getInstance().getUILayoutManager().get().rightContent);
 
         if (ImGui.begin("Data Visualizations", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove)) {
+            ImGui.text("Data Analysis: " + selectedIssue.getTitle());
+            ImGui.textDisabled("Real climate data from NASA, NOAA, NSIDC, and EM-DAT");
+            ImGui.separator();
             
             String issueTitle = selectedIssue.getTitle().toLowerCase();
             
@@ -67,28 +60,23 @@ public class DataVisualizationPanel {
             ImGui.spacing();
 
             ImGui.pushStyleColor(ImGuiCol.Button, 0.2f, 0.6f, 0.8f, 1.0f);
-            if (ImGui.button(" View Solutions", 200, 40)) {
+            float actionWidth = UIManager.getInstance().getUILayoutManager().buttonWidth(
+                ImGui.getContentRegionAvailX(), 2, ImGui.getStyle().getItemSpacingX());
+            if (ImGui.button("View Solutions", actionWidth, 40)) {
                 stateManager.showSolutionsView();
             }
             ImGui.popStyleColor();
             
             ImGui.sameLine();
             
-            if (ImGui.button(" Export Data", 200, 40)) {
+            if (ImGui.button("Export Data", actionWidth, 40)) {
                 System.out.println("Export data functionality - to be implemented");
             }
-        }
-        ImGui.end();
-
-        ImGui.setNextWindowPos(10, ImGui.getMainViewport().getWorkSizeY() - 60);
-        ImGui.setNextWindowSize(250, 50);
-
-        if (ImGui.begin("Navigation##data", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize)) {
-            if (ImGui.button("Back to Analysis")) {
+            if (ImGui.button("Back to Analysis", ImGui.getContentRegionAvailX(), 30))
                 stateManager.setState(AppState.ISSUE_DEEP_DIVE);
-            }
         }
         ImGui.end();
+
     }
     
     private void renderTemperatureData() {
@@ -316,8 +304,7 @@ public class DataVisualizationPanel {
     }
     
     private void renderOverview() {
-        ImGui.setNextWindowPos(10, 10);
-        ImGui.setNextWindowSize(700, 600);
+        UIManager.applyPanelBounds(UIManager.getInstance().getUILayoutManager().get().rightContent);
         
         if (ImGui.begin("Climate Data Overview", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove)) {
             ImGui.text(" Real Climate Data Dashboard");

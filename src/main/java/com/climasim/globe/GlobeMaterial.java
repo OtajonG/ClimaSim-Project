@@ -105,8 +105,10 @@ public class GlobeMaterial {
             IntBuffer height = stack.mallocInt(1);
             IntBuffer channels = stack.mallocInt(1);
 
-            // Load image data
-            
+            // STBImage's flip flag is process-global; Earth's mesh expects north at v=0.
+            STBImage.stbi_set_flip_vertically_on_load(false);
+            if (Boolean.getBoolean("climasim.debug.textureFlip"))
+                System.out.printf("[TEXTURE-FLIP] %s flipVertically=false%n", path);
             ByteBuffer imageData = STBImage.stbi_load(path, width, height, channels, 0);
             if (imageData == null) {
                 throw new RuntimeException("Failed to load texture: " + STBImage.stbi_failure_reason());
@@ -198,7 +200,7 @@ public class GlobeMaterial {
 
                 // Convert to spherical coordinates
                 float longitude = (u - 0.5f) * 2.0f * (float) Math.PI;
-                float latitude = (v - 0.5f) * (float) Math.PI;
+                float latitude = (0.5f - v) * (float) Math.PI;
 
                 // Simplified continental shapes
                 boolean isLand = isLandAtCoordinate(longitude, latitude);
@@ -288,7 +290,7 @@ public class GlobeMaterial {
                 float v = (float) y / size;
 
                 float longitude = (u - 0.5f) * 2.0f * (float) Math.PI;
-                float latitude = (v - 0.5f) * (float) Math.PI;
+                float latitude = (0.5f - v) * (float) Math.PI;
 
                 boolean isLand = isLandAtCoordinate(longitude, latitude);
 
@@ -454,7 +456,7 @@ public class GlobeMaterial {
                 float v = (float) y / size;
 
                 float longitude = (u - 0.5f) * 2.0f * (float) Math.PI;
-                float latitude = (v - 0.5f) * (float) Math.PI;
+                float latitude = (0.5f - v) * (float) Math.PI;
 
                 boolean isWater = !isLandAtCoordinate(longitude, latitude);
                 byte specular = isWater ? (byte) 255 : (byte) 30;

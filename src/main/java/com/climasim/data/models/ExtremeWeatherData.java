@@ -165,6 +165,11 @@ public class ExtremeWeatherData {
         }
         return result;
     }
+
+    /** Read-only snapshot used by location profile aggregation. */
+    public List<DisasterEvent> getAllEvents() {
+        return Collections.unmodifiableList(new ArrayList<>(disasterEvents));
+    }
     /**
      * Get disaster count for a specific year
      */

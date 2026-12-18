@@ -1,0 +1,260 @@
+Entity,Year,"Payloads and rocket bodies in space, by orbit"
+Geostationary orbit,1963,1
+Geostationary orbit,1964,2
+Geostationary orbit,1965,3
+Geostationary orbit,1966,4
+Geostationary orbit,1967,8
+Geostationary orbit,1968,10
+Geostationary orbit,1969,15
+Geostationary orbit,1970,18
+Geostationary orbit,1971,23
+Geostationary orbit,1972,26
+Geostationary orbit,1973,30
+Geostationary orbit,1974,37
+Geostationary orbit,1975,49
+Geostationary orbit,1976,61
+Geostationary orbit,1977,71
+Geostationary orbit,1978,78
+Geostationary orbit,1979,87
+Geostationary orbit,1980,95
+Geostationary orbit,1981,107
+Geostationary orbit,1982,121
+Geostationary orbit,1983,137
+Geostationary orbit,1984,153
+Geostationary orbit,1985,173
+Geostationary orbit,1986,182
+Geostationary orbit,1987,193
+Geostationary orbit,1988,208
+Geostationary orbit,1989,220
+Geostationary orbit,1990,238
+Geostationary orbit,1991,251
+Geostationary orbit,1992,264
+Geostationary orbit,1993,279
+Geostationary orbit,1994,299
+Geostationary orbit,1995,314
+Geostationary orbit,1996,329
+Geostationary orbit,1997,341
+Geostationary orbit,1998,346
+Geostationary orbit,1999,354
+Geostationary orbit,2000,375
+Geostationary orbit,2001,385
+Geostationary orbit,2002,396
+Geostationary orbit,2003,413
+Geostationary orbit,2004,426
+Geostationary orbit,2005,437
+Geostationary orbit,2006,454
+Geostationary orbit,2007,465
+Geostationary orbit,2008,490
+Geostationary orbit,2009,516
+Geostationary orbit,2010,542
+Geostationary orbit,2011,569
+Geostationary orbit,2012,604
+Geostationary orbit,2013,628
+Geostationary orbit,2014,658
+Geostationary orbit,2015,691
+Geostationary orbit,2016,726
+Geostationary orbit,2017,760
+Geostationary orbit,2018,788
+Geostationary orbit,2019,815
+Geostationary orbit,2020,833
+Geostationary orbit,2021,858
+Geostationary orbit,2022,885
+Geostationary orbit,2023,912
+Geostationary orbit,2024,935
+Geostationary orbit,2025,958
+High Earth orbit,1963,2
+High Earth orbit,1964,4
+High Earth orbit,1965,6
+High Earth orbit,1966,7
+High Earth orbit,1967,9
+High Earth orbit,1968,10
+High Earth orbit,1969,12
+High Earth orbit,1970,13
+High Earth orbit,1971,15
+High Earth orbit,1972,17
+High Earth orbit,1973,22
+High Earth orbit,1974,23
+High Earth orbit,1975,24
+High Earth orbit,1976,33
+High Earth orbit,1977,41
+High Earth orbit,1978,50
+High Earth orbit,1979,56
+High Earth orbit,1980,61
+High Earth orbit,1981,68
+High Earth orbit,1982,78
+High Earth orbit,1983,87
+High Earth orbit,1984,102
+High Earth orbit,1985,112
+High Earth orbit,1986,120
+High Earth orbit,1987,128
+High Earth orbit,1988,143
+High Earth orbit,1989,160
+High Earth orbit,1990,177
+High Earth orbit,1991,195
+High Earth orbit,1992,211
+High Earth orbit,1993,221
+High Earth orbit,1994,238
+High Earth orbit,1995,257
+High Earth orbit,1996,274
+High Earth orbit,1997,295
+High Earth orbit,1998,318
+High Earth orbit,1999,332
+High Earth orbit,2000,357
+High Earth orbit,2001,371
+High Earth orbit,2002,388
+High Earth orbit,2003,398
+High Earth orbit,2004,408
+High Earth orbit,2005,420
+High Earth orbit,2006,430
+High Earth orbit,2007,443
+High Earth orbit,2008,451
+High Earth orbit,2009,456
+High Earth orbit,2010,460
+High Earth orbit,2011,463
+High Earth orbit,2012,466
+High Earth orbit,2013,468
+High Earth orbit,2014,474
+High Earth orbit,2015,477
+High Earth orbit,2016,478
+High Earth orbit,2017,478
+High Earth orbit,2018,481
+High Earth orbit,2019,482
+High Earth orbit,2020,485
+High Earth orbit,2021,487
+High Earth orbit,2022,493
+High Earth orbit,2023,496
+High Earth orbit,2024,499
+High Earth orbit,2025,503
+Low Earth orbit,1958,2
+Low Earth orbit,1959,7
+Low Earth orbit,1960,19
+Low Earth orbit,1961,29
+Low Earth orbit,1962,49
+Low Earth orbit,1963,74
+Low Earth orbit,1964,119
+Low Earth orbit,1965,209
+Low Earth orbit,1966,256
+Low Earth orbit,1967,314
+Low Earth orbit,1968,362
+Low Earth orbit,1969,412
+Low Earth orbit,1970,481
+Low Earth orbit,1971,593
+Low Earth orbit,1972,682
+Low Earth orbit,1973,769
+Low Earth orbit,1974,862
+Low Earth orbit,1975,993
+Low Earth orbit,1976,1137
+Low Earth orbit,1977,1231
+Low Earth orbit,1978,1312
+Low Earth orbit,1979,1341
+Low Earth orbit,1980,1370
+Low Earth orbit,1981,1466
+Low Earth orbit,1982,1528
+Low Earth orbit,1983,1639
+Low Earth orbit,1984,1754
+Low Earth orbit,1985,1881
+Low Earth orbit,1986,1986
+Low Earth orbit,1987,2083
+Low Earth orbit,1988,2146
+Low Earth orbit,1989,2189
+Low Earth orbit,1990,2291
+Low Earth orbit,1991,2353
+Low Earth orbit,1992,2422
+Low Earth orbit,1993,2502
+Low Earth orbit,1994,2585
+Low Earth orbit,1995,2631
+Low Earth orbit,1996,2686
+Low Earth orbit,1997,2800
+Low Earth orbit,1998,3263
+Low Earth orbit,1999,3324
+Low Earth orbit,2000,3349
+Low Earth orbit,2001,3328
+Low Earth orbit,2002,3338
+Low Earth orbit,2003,3376
+Low Earth orbit,2004,3406
+Low Earth orbit,2005,3424
+Low Earth orbit,2006,3473
+Low Earth orbit,2007,3539
+Low Earth orbit,2008,3598
+Low Earth orbit,2009,3666
+Low Earth orbit,2010,3724
+Low Earth orbit,2011,3775
+Low Earth orbit,2012,3829
+Low Earth orbit,2013,3963
+Low Earth orbit,2014,4013
+Low Earth orbit,2015,4065
+Low Earth orbit,2016,4141
+Low Earth orbit,2017,4438
+Low Earth orbit,2018,4679
+Low Earth orbit,2019,4981
+Low Earth orbit,2020,6068
+Low Earth orbit,2021,7615
+Low Earth orbit,2022,9499
+Low Earth orbit,2023,11520
+Low Earth orbit,2024,13011
+Low Earth orbit,2025,16084
+Medium Earth orbit,1961,2
+Medium Earth orbit,1962,3
+Medium Earth orbit,1963,9
+Medium Earth orbit,1964,9
+Medium Earth orbit,1965,15
+Medium Earth orbit,1966,31
+Medium Earth orbit,1967,55
+Medium Earth orbit,1968,69
+Medium Earth orbit,1969,78
+Medium Earth orbit,1970,88
+Medium Earth orbit,1971,89
+Medium Earth orbit,1972,94
+Medium Earth orbit,1973,95
+Medium Earth orbit,1974,102
+Medium Earth orbit,1975,107
+Medium Earth orbit,1976,113
+Medium Earth orbit,1977,127
+Medium Earth orbit,1978,138
+Medium Earth orbit,1979,147
+Medium Earth orbit,1980,159
+Medium Earth orbit,1981,173
+Medium Earth orbit,1982,185
+Medium Earth orbit,1983,203
+Medium Earth orbit,1984,231
+Medium Earth orbit,1985,253
+Medium Earth orbit,1986,266
+Medium Earth orbit,1987,280
+Medium Earth orbit,1988,297
+Medium Earth orbit,1989,322
+Medium Earth orbit,1990,341
+Medium Earth orbit,1991,356
+Medium Earth orbit,1992,380
+Medium Earth orbit,1993,399
+Medium Earth orbit,1994,420
+Medium Earth orbit,1995,438
+Medium Earth orbit,1996,446
+Medium Earth orbit,1997,464
+Medium Earth orbit,1998,472
+Medium Earth orbit,1999,497
+Medium Earth orbit,2000,518
+Medium Earth orbit,2001,529
+Medium Earth orbit,2002,539
+Medium Earth orbit,2003,557
+Medium Earth orbit,2004,572
+Medium Earth orbit,2005,585
+Medium Earth orbit,2006,599
+Medium Earth orbit,2007,615
+Medium Earth orbit,2008,636
+Medium Earth orbit,2009,657
+Medium Earth orbit,2010,682
+Medium Earth orbit,2011,709
+Medium Earth orbit,2012,728
+Medium Earth orbit,2013,750
+Medium Earth orbit,2014,789
+Medium Earth orbit,2015,825
+Medium Earth orbit,2016,847
+Medium Earth orbit,2017,865
+Medium Earth orbit,2018,914
+Medium Earth orbit,2019,943
+Medium Earth orbit,2020,954
+Medium Earth orbit,2021,964
+Medium Earth orbit,2022,988
+Medium Earth orbit,2023,1008
+Medium Earth orbit,2024,1026
+Medium Earth orbit,2025,1047

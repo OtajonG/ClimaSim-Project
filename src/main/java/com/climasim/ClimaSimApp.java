@@ -15,6 +15,11 @@ public class ClimaSimApp {
     private static final int WINDOW_HEIGHT = 900;
 
     public static void main(String[] args) {
+        if (java.util.Arrays.asList(args).contains("--landmark-test")) {
+            System.setProperty("climasim.debug.landmarkTest", "true");
+            System.setProperty("climasim.isolateGlobe", "true");
+        }
+
         System.out.println("Starting ClimaSim - Climate Analysis Platform...");
 
         try {

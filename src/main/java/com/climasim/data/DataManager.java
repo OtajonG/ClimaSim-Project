@@ -7,6 +7,7 @@ import java.io.InputStreamReader;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -22,6 +23,8 @@ import com.climasim.data.models.ClimateDataService;
 import com.climasim.data.models.ClimateIssue;
 import com.climasim.data.models.ClimateTopic;
 import com.climasim.data.models.CountryEmissions;
+import com.climasim.data.models.CountryClimateProfile;
+import com.climasim.data.models.CountryCoordinates;
 import com.climasim.data.models.GlobalHeatmapData;
 import com.climasim.data.models.IssueType;
 import com.climasim.data.models.IssueUrgency;
@@ -35,6 +38,33 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.climasim.data.models.ClimateTopic;
 
 public class DataManager {
+    private static final Map<String, String> CITY_COUNTRY_CODES = Map.ofEntries(
+        Map.entry("newyork", "USA"), Map.entry("losangeles", "USA"),
+        Map.entry("chicago", "USA"), Map.entry("miami", "USA"),
+        Map.entry("houston", "USA"), Map.entry("neworleans", "USA"),
+        Map.entry("washingtondc", "USA"), Map.entry("london", "GBR"),
+        Map.entry("paris", "FRA"), Map.entry("berlin", "DEU"),
+        Map.entry("moscow", "RUS"), Map.entry("beijing", "CHN"),
+        Map.entry("shanghai", "CHN"), Map.entry("tokyo", "JPN"),
+        Map.entry("osaka", "JPN"), Map.entry("newdelhi", "IND"),
+        Map.entry("mumbai", "IND"), Map.entry("kolkata", "IND"),
+        Map.entry("chennai", "IND"), Map.entry("ottawa", "CAN"),
+        Map.entry("brasilia", "BRA"), Map.entry("saopaulo", "BRA"),
+        Map.entry("canberra", "AUS"), Map.entry("sydney", "AUS"),
+        Map.entry("auckland", "NZL"), Map.entry("cairo", "EGY"),
+        Map.entry("nairobi", "KEN"), Map.entry("jakarta", "IDN"),
+        Map.entry("bangkok", "THA"), Map.entry("riyadh", "SAU"),
+        Map.entry("ankara", "TUR"), Map.entry("buenosaires", "ARG"),
+        Map.entry("lima", "PER"), Map.entry("bogota", "COL"),
+        Map.entry("santiago", "CHL"), Map.entry("mexicocity", "MEX"),
+        Map.entry("rabat", "MAR"), Map.entry("accra", "GHA"),
+        Map.entry("addisababa", "ETH"), Map.entry("algiers", "DZA"),
+        Map.entry("abuja", "NGA"), Map.entry("lagos", "NGA"),
+        Map.entry("kinshasa", "COD"), Map.entry("khartoum", "SDN"),
+        Map.entry("pretoria", "ZAF"), Map.entry("capetown", "ZAF"),
+        Map.entry("johannesburg", "ZAF"), Map.entry("arcticalaska", "USA"),
+        Map.entry("arcticsiberia", "RUS"));
+
 
     // FIX: Added Singleton instance variable
     private static DataManager instance;
@@ -54,6 +84,8 @@ public class DataManager {
     private Map<String, ClimateIssue> climateIssuesCache;
     private Map<String, Solution> solutionsCache;
     private Map<IssueType, List<ClimateIssue>> issuesByType;
+    private final Map<ClimateTopic, List<Solution>> solutionsByTopic = new EnumMap<>(ClimateTopic.class);
+    private static final int MAX_SOLUTIONS_PER_TOPIC = 8;
     
     // NEW: Real temperature data storage
     private Map<String, Map<Integer, Double>> realTemperatureData; // Region -> Year -> Temperature
@@ -127,6 +159,7 @@ public class DataManager {
     private final Map<Integer, Double>  tempAnomalyCache   = new HashMap<>();
     private final Map<Integer, Double>  co2Cache           = new HashMap<>();
     private final Map<Integer, Double>  seaLevelCache      = new HashMap<>();
+    private final List<SeaLevelObservation> seaLevelMonthlyObservations = new ArrayList<>();
     private final Map<Integer, Double>  forestCoverCache   = new HashMap<>();
     private final Map<Integer, Integer> disasterCountCache = new HashMap<>();
     private final Map<Integer, Double>  arcticIceCache     = new HashMap<>();
@@ -135,6 +168,12 @@ public class DataManager {
     // DataManager doesn't load this itself since it needs the north/south image
     // directory paths Application already owns.
     private com.climasim.data.models.PolarIceData polarIceData;
+
+    public record SeaLevelObservation(double decimalYear, double millimeters) {}
+
+    public List<SeaLevelObservation> getSeaLevelMonthlyObservations() {
+        return List.copyOf(seaLevelMonthlyObservations);
+    }
 
     public void setPolarIceData(com.climasim.data.models.PolarIceData data) {
         this.polarIceData = data;
@@ -211,6 +250,8 @@ public class DataManager {
                 
                 // NEW: Load real temperature data first
                 loadRealTemperatureData();
+                // pH observations must be available while annual records are constructed.
+                loadOceanPHData();
                 
                 // Then load yearly climate data (will use real data if available)
                 loadYearlyClimateData();
@@ -218,7 +259,6 @@ public class DataManager {
                 loadClimateSolutions();
                 buildDataIndices();
                 loadCATData();
-                loadOceanPHData();
                 
                 isDataLoaded = true;
                 isLoading = false;
@@ -407,26 +447,111 @@ public class DataManager {
     }
 
     private void loadYearlyClimateData() {
-        // First try to load from cached JSON if exists
-        try {
-            InputStream is = getClass().getResourceAsStream(DATA_PATH + CLIMATE_DATA_FILE);
-            if (is != null) {
-                TypeReference<Map<Integer, YearlyClimateData>> typeRef = new TypeReference<>() {};
-                yearlyDataCache = objectMapper.readValue(is, typeRef);
-                is.close();
-                System.out.println(" Loaded yearly climate data from cache: " + yearlyDataCache.size() + " years");
-                return;
-            }
-        } catch (Exception e) {
-            System.out.println("No cache found, building from real data sources...");
-        }
-        
-        // Load each backing file into memory exactly once before the per-year loop
+        // Load the source files before consulting the cache. Older cache data was
+        // zero-filled and must not mask valid observations bundled with the app.
         loadRawFileCachesOnce();
+        com.climasim.ml.ClimateForecastEngine forecastEngine = com.climasim.ml.ClimateForecastEngine.getInstance();
+
+        String sourceFingerprint = null;
+        try {
+            sourceFingerprint = ClimateDataCacheStore.fingerprintClasspathData(getClass().getClassLoader());
+        } catch (Exception e) {
+            System.err.println("Could not fingerprint bundled climate data; cache will be rebuilt without persistence: "
+                + e.getMessage());
+        }
+        ClimateDataCacheStore cacheStore = new ClimateDataCacheStore(
+            objectMapper, ClimateDataCacheStore.defaultCacheFile());
+
+        if (sourceFingerprint != null) {
+            try {
+                Map<Integer, YearlyClimateData> cached = cacheStore.loadUserCache(sourceFingerprint);
+                if (isClimateCacheUsable(cached, forecastEngine)) {
+                    yearlyDataCache = cached;
+                    System.out.println(" Loaded validated user climate cache: " + cacheStore.cacheFile());
+                    return;
+                }
+            } catch (Exception e) {
+                System.err.println("Ignoring invalid user climate cache: " + e.getMessage());
+            }
+
+            try {
+                Map<Integer, YearlyClimateData> cached = cacheStore.loadBundledCache(
+                    getClass().getResourceAsStream(DATA_PATH + CLIMATE_DATA_FILE), sourceFingerprint);
+                if (isClimateCacheUsable(cached, forecastEngine)) {
+                    yearlyDataCache = cached;
+                    System.out.println(" Loaded validated bundled climate cache: " + yearlyDataCache.size() + " years");
+                    return;
+                }
+            } catch (Exception e) {
+                System.err.println("Ignoring invalid bundled climate cache: " + e.getMessage());
+            }
+        }
 
         // Build from your real data files
         buildYearlyDataFromRealSources();
-        saveYearlyClimateData(); // Save for next time
+        populateForecastYears(forecastEngine);
+        if (sourceFingerprint != null) saveYearlyClimateData(sourceFingerprint);
+    }
+
+    private boolean isClimateCacheUsable(Map<Integer, YearlyClimateData> cached,
+            com.climasim.ml.ClimateForecastEngine forecastEngine) {
+        if (cached == null || cached.size() < 60) return false;
+        for (int year : new int[] {2024, 2026, 2050}) {
+            YearlyClimateData data = cached.get(year);
+            if (data == null || data.getGlobalTemperature() == 0f || data.getCo2Level() == 0f
+                    || data.getOceanPH() <= 0f || data.getArcticIceExtent() <= 0f) return false;
+        }
+        Double annual2024 = tempAnomalyCache.get(2024);
+        YearlyClimateData cached2024 = cached.get(2024);
+        if (annual2024 != null && cached2024 != null
+                && Math.abs(cached2024.getTemperatureAnomaly() - annual2024) > 0.01) return false;
+        for (int year : new int[] {2026, 2050}) {
+            YearlyClimateData data = cached.get(year);
+            com.climasim.ml.ClimateForecastEngine.Forecast forecast = forecastEngine.forecast(year,
+                com.climasim.ml.ClimateForecastEngine.Scenario.SSP245, 0.0);
+            if (Math.abs(data.getTemperatureAnomaly() - forecast.estimate(
+                    com.climasim.ml.ClimateForecastEngine.Indicator.TEMPERATURE).value()) > 0.01
+                    || Math.abs(data.getCo2Level() - forecast.estimate(
+                    com.climasim.ml.ClimateForecastEngine.Indicator.CO2).value()) > 0.05
+                    || Math.abs(data.getSeaLevelChange() - forecast.estimate(
+                    com.climasim.ml.ClimateForecastEngine.Indicator.SEA_LEVEL).value()) > 0.1
+                    || Math.abs(data.getOceanPH() - forecast.estimate(
+                    com.climasim.ml.ClimateForecastEngine.Indicator.OCEAN_PH).value()) > 0.001
+                    || Math.abs(data.getArcticIceExtent() - forecast.estimate(
+                    com.climasim.ml.ClimateForecastEngine.Indicator.POLAR_ICE).value()) > 0.01) return false;
+        }
+        for (int year = 1980; year <= 2024; year++) {
+            YearlyClimateData data = cached.get(year);
+            if (data == null) return false;
+            Double expectedForest = loadForestCoverFromFile(year);
+            if (expectedForest == null) {
+                if (data.isGlobalForestCoverAvailable()) return false;
+            } else if (!data.isGlobalForestCoverAvailable()
+                    || Math.abs(data.getGlobalForestCover() - expectedForest) > 0.1) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void populateForecastYears(com.climasim.ml.ClimateForecastEngine engine) {
+        for (int year = 2025; year <= 2050; year++) {
+            com.climasim.ml.ClimateForecastEngine.Forecast forecast = engine.forecast(year,
+                com.climasim.ml.ClimateForecastEngine.Scenario.SSP245, 0.0);
+            YearlyClimateData data = yearlyDataCache.computeIfAbsent(year, ignored -> new YearlyClimateData());
+            data.setYear(year);
+            data.setTemperatureAnomaly((float) forecast.estimate(com.climasim.ml.ClimateForecastEngine.Indicator.TEMPERATURE).value());
+            data.setGlobalTemperature(14.0f + data.getTemperatureAnomaly());
+            data.setCo2Level((float) forecast.estimate(com.climasim.ml.ClimateForecastEngine.Indicator.CO2).value());
+            data.setSeaLevelChange((float) forecast.estimate(com.climasim.ml.ClimateForecastEngine.Indicator.SEA_LEVEL).value());
+            data.setArcticIceExtent((float) forecast.estimate(com.climasim.ml.ClimateForecastEngine.Indicator.POLAR_ICE).value());
+            data.setOceanPH((float) forecast.estimate(com.climasim.ml.ClimateForecastEngine.Indicator.OCEAN_PH).value());
+            data.setGlobalForestCover((float) forecast.estimate(com.climasim.ml.ClimateForecastEngine.Indicator.FOREST).value());
+            data.setGlobalForestCoverAvailable(true);
+            data.setExtremeWeatherEvents((int) Math.round(forecast.estimate(
+                com.climasim.ml.ClimateForecastEngine.Indicator.EXTREME_WEATHER).value()));
+            data.setSummary(generateYearSummary(data, year));
+        }
     }
 
     /**
@@ -461,14 +586,38 @@ public class DataManager {
         try (InputStream is = getClass().getResourceAsStream(path)) {
             if (is == null) return;
             BufferedReader reader = new BufferedReader(new InputStreamReader(is));
-            reader.readLine(); // skip header
+            String headerLine;
+            do { headerLine = reader.readLine(); }
+            while (headerLine != null && !headerLine.trim().startsWith("Year,"));
+            if (headerLine == null) return;
+            String[] headers = headerLine.split(",", -1);
+            int annualColumn = -1;
+            for (int i = 0; i < headers.length; i++)
+                if (headers[i].trim().equalsIgnoreCase("J-D")) { annualColumn = i; break; }
             String line;
             while ((line = reader.readLine()) != null) {
-                String[] parts = line.split(",");
+                String[] parts = line.split(",", -1);
                 if (parts.length >= 2) {
                     try {
                         int y = Integer.parseInt(parts[0].trim());
-                        tempAnomalyCache.put(y, Double.parseDouble(parts[1].trim()));
+                        Double annual = null;
+                        if (annualColumn >= 0 && annualColumn < parts.length) {
+                            String value = parts[annualColumn].trim();
+                            if (!value.isEmpty() && !value.contains("*")) annual = Double.parseDouble(value);
+                        }
+                        if (annual == null) {
+                            double sum = 0.0;
+                            int count = 0;
+                            for (int i = 1; i <= 12 && i < parts.length; i++) {
+                                String month = parts[i].trim();
+                                if (!month.isEmpty() && !month.contains("*")) {
+                                    sum += Double.parseDouble(month);
+                                    count++;
+                                }
+                            }
+                            if (count > 0) annual = sum / count;
+                        }
+                        if (annual != null && Double.isFinite(annual)) tempAnomalyCache.put(y, annual);
                     } catch (NumberFormatException ignored) {}
                 }
             }
@@ -505,6 +654,8 @@ public class DataManager {
         try (InputStream is = getClass().getResourceAsStream(path)) {
             if (is == null) return;
             BufferedReader reader = new BufferedReader(new InputStreamReader(is));
+            Map<Integer, List<Double>> valuesByYear = new HashMap<>();
+            seaLevelMonthlyObservations.clear();
             String line;
             while ((line = reader.readLine()) != null) {
                 line = line.trim();
@@ -512,7 +663,8 @@ public class DataManager {
                 String[] parts = line.split("\\s+");
                 if (parts.length < 2) continue;
                 try {
-                    int y = (int) Double.parseDouble(parts[0].trim());
+                    double decimalYear = Double.parseDouble(parts[0].trim());
+                    int y = (int) decimalYear;
                     double gmslCm = Double.parseDouble(parts[1].trim());
                     // FIX: source is GMSL in cm. SeaLevelData.java (the
                     // climateService.getSeaLevelData() path) correctly does
@@ -520,9 +672,13 @@ public class DataManager {
                     // value flowing through YearlyClimateData.seaLevelChange —
                     // labelled "mm" everywhere it's displayed — was silently
                     // 10x too small.
-                    seaLevelCache.put(y, gmslCm * 10.0);
+                    double millimeters = gmslCm * 10.0;
+                    seaLevelMonthlyObservations.add(new SeaLevelObservation(decimalYear, millimeters));
+                    valuesByYear.computeIfAbsent(y, ignored -> new ArrayList<>()).add(millimeters);
                 } catch (NumberFormatException ignored) {}
             }
+            valuesByYear.forEach((year, observations) -> seaLevelCache.put(year,
+                observations.stream().mapToDouble(Double::doubleValue).average().orElse(0.0)));
             reader.close();
         } catch (Exception e) {
             System.err.println("Error loading sea level cache: " + e.getMessage());
@@ -534,14 +690,19 @@ public class DataManager {
         try (InputStream is = getClass().getResourceAsStream(path)) {
             if (is == null) return;
             BufferedReader reader = new BufferedReader(new InputStreamReader(is));
-            reader.readLine(); // skip header
+            String[] header = reader.readLine().replace("\"", "").split(",", -1);
+            int yearColumn = 0, valueColumn = 1;
+            for (int i = 0; i < header.length; i++) {
+                if (header[i].trim().equalsIgnoreCase("column")) yearColumn = i;
+                if (header[i].trim().equalsIgnoreCase("value")) valueColumn = i;
+            }
             String line;
             while ((line = reader.readLine()) != null) {
-                String[] parts = line.split(",");
-                if (parts.length >= 2) {
+                String[] parts = line.replace("\"", "").split(",", -1);
+                if (parts.length > Math.max(yearColumn, valueColumn)) {
                     try {
-                        int y = Integer.parseInt(parts[0].trim());
-                        forestCoverCache.put(y, Double.parseDouble(parts[1].trim()));
+                        int y = Integer.parseInt(parts[yearColumn].trim());
+                        forestCoverCache.put(y, Double.parseDouble(parts[valueColumn].trim()));
                     } catch (NumberFormatException ignored) {}
                 }
             }
@@ -591,7 +752,8 @@ public class DataManager {
                         int y = Integer.parseInt(parts[YEAR_COL].trim());
                         String extentStr = parts[EXTENT_COL].trim();
                         if (!extentStr.isEmpty()) {
-                            arcticIceCache.put(y, Double.parseDouble(extentStr));
+                            double extent = Double.parseDouble(extentStr);
+                            if (extent > 0.0 && extent < 20.0) arcticIceCache.put(y, extent);
                         }
                     } catch (NumberFormatException ignored) {}
                 }
@@ -618,20 +780,19 @@ public class DataManager {
             YearlyClimateData data = new YearlyClimateData();
             data.setYear(year);
             
-            // Temperature from your JSON region files
+            // Global annual anomaly: prefer NASA GISTEMP's J-D value. Regional
+            // station aggregates are only a fallback because they are not a
+            // globally area-weighted average.
             Double globalTemp = getGlobalAverageTemperature(year);
-            if (globalTemp > 0 && baselineValid) {
+            Double anomaly = loadTemperatureAnomalyFromFile(year);
+            if (anomaly != null) {
+                data.setTemperatureAnomaly(anomaly.floatValue());
+                data.setGlobalTemperature(14.0f + anomaly.floatValue());
+            } else if (globalTemp > 0 && baselineValid) {
                 data.setGlobalTemperature(globalTemp.floatValue());
                 data.setTemperatureAnomaly((float) (globalTemp - baselineTemp));
-            } else {
-                // Use NASA anomaly data if available
-                Double anomaly = loadTemperatureAnomalyFromFile(year);
-                if (anomaly != null) {
-                    data.setTemperatureAnomaly(anomaly.floatValue());
-                    data.setGlobalTemperature(14.0f + anomaly.floatValue());
-                } else {
-                    System.err.println("⚠ No temperature data for year: " + year);
-                }
+            } else if (year <= 2025) {
+                System.err.println("No temperature data for year: " + year);
             }
             
             // CO2 from your CSV
@@ -656,6 +817,7 @@ public class DataManager {
             Double forestCover = loadForestCoverFromFile(year);
             if (forestCover != null) {
                 data.setGlobalForestCover(forestCover.floatValue());
+                data.setGlobalForestCoverAvailable(true);
             }
             
             // Extreme Weather from EM-DAT
@@ -704,9 +866,24 @@ public class DataManager {
     }
 
     private Double loadForestCoverFromFile(int year) {
-        // Looked up from forestCoverCache — see loadForestCoverCache().
-        // Values are million hectares of forest AREA, not a percentage.
-        return forestCoverCache.get(year);
+        return interpolateForestCover(forestCoverCache, year);
+    }
+
+    static Double interpolateForestCover(Map<Integer, Double> observations, int year) {
+        if (observations == null || observations.isEmpty()) return null;
+        Double exact = observations.get(year);
+        if (exact != null && Double.isFinite(exact)) return exact;
+
+        Map.Entry<Integer, Double> lower = observations.entrySet().stream()
+            .filter(entry -> entry.getKey() < year && Double.isFinite(entry.getValue()))
+            .max(Map.Entry.comparingByKey()).orElse(null);
+        Map.Entry<Integer, Double> upper = observations.entrySet().stream()
+            .filter(entry -> entry.getKey() > year && Double.isFinite(entry.getValue()))
+            .min(Map.Entry.comparingByKey()).orElse(null);
+        if (lower == null || upper == null) return null;
+
+        double fraction = (year - lower.getKey()) / (double) (upper.getKey() - lower.getKey());
+        return lower.getValue() + fraction * (upper.getValue() - lower.getValue());
     }
 
     private Integer loadDisasterCountFromFile(int year) {
@@ -1151,6 +1328,245 @@ public class DataManager {
         return countryEmissionsCache;
     }
 
+    /**
+     * Resolve a country name/code or a known city name, then combine its CAT
+     * emissions series with the available country, nearby-region, and global
+     * climate indicators for the requested year. Global-only datasets are
+     * explicitly marked as context instead of being presented as local risk.
+     */
+    public CountryClimateProfile getCountryClimateProfile(String locationOrCountry, int year) {
+        return getCountryClimateProfile(locationOrCountry, Float.NaN, Float.NaN, year);
+    }
+
+    /** Coordinate-aware overload for globe hotspots/cities. */
+    public CountryClimateProfile getCountryClimateProfile(
+            String locationOrCountry, float latitude, float longitude, int year) {
+        String query = locationOrCountry == null ? "Unknown location" : locationOrCountry.trim();
+        CountryCoordinates coordinates = CountryCoordinates.getInstance();
+        String countryCode = resolveCountryCode(query, latitude, longitude, coordinates);
+        CountryEmissions emissions = countryCode == null ? null : countryEmissionsCache.get(countryCode);
+        String countryName = emissions != null ? emissions.getCountryName()
+            : countryCode != null ? coordinates.getCountryFullName(countryCode) : null;
+        if (countryName == null || countryName.isBlank()) countryName = query;
+
+        float profileLat = Float.isFinite(latitude) ? latitude
+            : emissions != null ? (float) emissions.getLatitude() : Float.NaN;
+        float profileLon = Float.isFinite(longitude) ? longitude
+            : emissions != null ? (float) emissions.getLongitude() : Float.NaN;
+        if ((!Float.isFinite(profileLat) || !Float.isFinite(profileLon)) && countryCode != null) {
+            float[] centroid = coordinates.getCoords(countryCode);
+            if (centroid != null) { profileLat = centroid[0]; profileLon = centroid[1]; }
+        }
+
+        Integer emissionsYear = nearestEmissionYear(emissions, year);
+        double emissionsMt = emissionsYear == null ? Double.NaN : emissions.getEmissionForYear(emissionsYear);
+        double population = countryCode == null ? Double.NaN : getPopulationForYear(countryCode, emissionsYear == null ? year : emissionsYear);
+        double perCapita = Double.isFinite(emissionsMt) && Double.isFinite(population) && population > 0.0
+            ? emissionsMt * 1_000_000.0 / population : Double.NaN;
+        double worldEmissions = emissionsYear == null ? Double.NaN : countryEmissionsCache.values().stream()
+            .mapToDouble(country -> country.getEmissionForYear(emissionsYear))
+            .filter(value -> Double.isFinite(value) && value > 0.0).sum();
+        double globalShare = Double.isFinite(emissionsMt) && worldEmissions > 0.0
+            ? emissionsMt / worldEmissions * 100.0 : Double.NaN;
+        String emissionsTrend = emissionsTrend(emissions, emissionsYear, emissionsMt);
+
+        String yearNote;
+        if (emissionsYear == null) {
+            yearNote = "No country emissions series is available for " + countryName + ".";
+        } else if (year < CountryEmissions.FIRST_SUPPORTED_YEAR || year > CountryEmissions.LAST_SUPPORTED_YEAR) {
+            yearNote = "Emissions coverage is 1990-2035; showing nearest available year " + emissionsYear + ".";
+        } else if (emissionsYear != year) {
+            yearNote = "No emissions observation for " + year + "; showing nearest available year " + emissionsYear + ".";
+        } else {
+            yearNote = "Emissions year " + emissionsYear + ".";
+        }
+
+        List<CountryClimateProfile.ClimateIndicator> indicators = new ArrayList<>();
+        addRegionalTemperatureIndicator(indicators, profileLat, profileLon, year);
+        YearlyClimateData annual = nearestClimateData(year);
+        Integer climateYear = annual == null ? null : annual.getYear();
+        if (annual != null) {
+            addIndicator(indicators, "co2", "CO2 Emissions",
+                formatFinite(annual.getCo2Level(), "%.1f ppm"), climateYear, "Global atmospheric measurement");
+            addIndicator(indicators, "sea_level", "Sea Level Rise",
+                formatFinite(annual.getSeaLevelChange(), "%.0f mm"), climateYear, "Global mean; no national series loaded");
+            addIndicator(indicators, "extreme_weather", "Extreme Weather",
+                String.format(java.util.Locale.ROOT, "%,d events", annual.getExtremeWeatherEvents()),
+                climateYear, "Global annual event count");
+            addIndicator(indicators, "deforestation", "Deforestation",
+                formatFinite(annual.getGlobalForestCover(), "%.0f million ha"), climateYear, "Global forest area");
+            addIndicator(indicators, "ocean_acid", "Ocean Acidification",
+                formatFinite(annual.getOceanPH(), "pH %.2f"), climateYear, "Global ocean pH dataset");
+            addIndicator(indicators, "arctic_ice", "Polar Ice",
+                formatFinite(annual.getArcticIceExtent(), "%.1f million km2"), climateYear, "Arctic-wide extent");
+        }
+        addCountryDeforestationIndicator(indicators, countryName, year);
+        addCountryWeatherIndicator(indicators, countryName, countryCode, profileLat, profileLon, year);
+        if (Double.isFinite(emissionsMt)) {
+            addIndicator(indicators, "emissions", "Country Emissions",
+                String.format(java.util.Locale.ROOT, "%.1f Mt CO2e", emissionsMt), emissionsYear,
+                "National total from CAT; historical/policy series");
+        }
+        return new CountryClimateProfile(query, countryCode, countryName, year, emissionsYear,
+            emissionsMt, perCapita, globalShare, population, emissionsTrend, yearNote, indicators);
+    }
+
+    private String emissionsTrend(CountryEmissions country, Integer endYear, double endValue) {
+        if (country == null || endYear == null || !Double.isFinite(endValue)) return "Trend unavailable";
+        Map.Entry<Integer, Double> baseline = country.getHistoricalEmissions().entrySet().stream()
+            .filter(entry -> entry.getKey() < endYear && Double.isFinite(entry.getValue()) && entry.getValue() > 0.0)
+            .min(Map.Entry.comparingByKey()).orElse(null);
+        if (baseline == null || baseline.getValue() <= 0.0) return "Trend unavailable";
+        double change = (endValue - baseline.getValue()) / baseline.getValue() * 100.0;
+        return String.format(java.util.Locale.ROOT, "%d-%d: %+.1f%%", baseline.getKey(), endYear, change);
+    }
+
+    private String resolveCountryCode(String query, float latitude, float longitude,
+            CountryCoordinates coordinates) {
+        if (query != null) {
+            String normalized = normalizeCountryName(query);
+            for (String code : countryEmissionsCache.keySet()) {
+                CountryEmissions entry = countryEmissionsCache.get(code);
+                if (code.equalsIgnoreCase(query) || normalizeCountryName(entry.getCountryName()).equals(normalized)
+                        || normalizeCountryName(coordinates.getCountryFullName(code)).equals(normalized)) return code;
+            }
+            for (String code : coordinates.getAllIso3Coords().keySet()) {
+                if (normalizeCountryName(coordinates.getCountryFullName(code)).equals(normalized)) return code;
+            }
+            String cityCountry = CITY_COUNTRY_CODES.get(normalized);
+            if (cityCountry != null && countryEmissionsCache.containsKey(cityCountry)) return cityCountry;
+            float[] city = findCityCoordinates(query);
+            if (city != null) { latitude = city[0]; longitude = city[1]; }
+        }
+        if (Float.isFinite(latitude) && Float.isFinite(longitude))
+            return coordinates.findNearestCountry(latitude, longitude);
+        return null;
+    }
+
+    private float[] findCityCoordinates(String cityName) {
+        String path = "/data/country_coordinates/cities.csv";
+        try (InputStream input = getClass().getResourceAsStream(path)) {
+            if (input == null) return null;
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(input, java.nio.charset.StandardCharsets.UTF_8))) {
+                reader.readLine();
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    List<String> row = parseCSVLine(line);
+                    if (row.size() < 3 || !normalizeCountryName(row.get(0)).equals(normalizeCountryName(cityName))) continue;
+                    try { return new float[] { Float.parseFloat(row.get(1)), Float.parseFloat(row.get(2)) }; }
+                    catch (NumberFormatException ignored) { return null; }
+                }
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    private static String normalizeCountryName(String value) {
+        return value == null ? "" : value.toLowerCase(java.util.Locale.ROOT)
+            .replaceAll("[^a-z0-9]", "");
+    }
+
+    private Integer nearestEmissionYear(CountryEmissions country, int requestedYear) {
+        if (country == null) return null;
+        Integer best = null;
+        int bestDistance = Integer.MAX_VALUE;
+        for (int candidate = CountryEmissions.FIRST_SUPPORTED_YEAR;
+                candidate <= CountryEmissions.LAST_SUPPORTED_YEAR; candidate++) {
+            double value = country.getEmissionForYear(candidate);
+            if (!Double.isFinite(value)) continue;
+            int distance = Math.abs(candidate - requestedYear);
+            if (distance < bestDistance) { best = candidate; bestDistance = distance; }
+        }
+        return best;
+    }
+
+    private YearlyClimateData nearestClimateData(int requestedYear) {
+        return yearlyDataCache.entrySet().stream()
+            .min(java.util.Comparator.comparingInt(entry -> Math.abs(entry.getKey() - requestedYear)))
+            .map(Map.Entry::getValue).orElse(null);
+    }
+
+    private void addRegionalTemperatureIndicator(List<CountryClimateProfile.ClimateIndicator> indicators,
+            float latitude, float longitude, int requestedYear) {
+        if (!Float.isFinite(latitude) || !Float.isFinite(longitude) || realTemperatureData.isEmpty()) return;
+        String nearestRegion = null;
+        double nearestDistance = Double.MAX_VALUE;
+        for (String region : getAvailableRegions()) {
+            RegionCoordinates position = getRegionCoordinates(region);
+            if (position == null) continue;
+            double distance = Math.hypot(position.getLatitude() - latitude,
+                (position.getLongitude() - longitude) * Math.cos(Math.toRadians(latitude)));
+            if (distance < nearestDistance) { nearestDistance = distance; nearestRegion = region; }
+        }
+        if (nearestRegion == null) return;
+        Integer sampleYear = null;
+        Double temperature = null;
+        for (int candidate = 1880; candidate <= 2050; candidate++) {
+            Double sample = getRegionalTemperature(nearestRegion, candidate);
+            if (sample == null || !Double.isFinite(sample)) continue;
+            if (sampleYear == null || Math.abs(candidate - requestedYear) < Math.abs(sampleYear - requestedYear)) {
+                sampleYear = candidate; temperature = sample;
+            }
+        }
+        if (temperature == null) return;
+        Double baseline = getRegionalTemperature(nearestRegion, 1980);
+        double anomaly = baseline == null ? Double.NaN : temperature - baseline;
+        String value = Double.isFinite(anomaly)
+            ? String.format(java.util.Locale.ROOT, "%+.2f C", anomaly)
+            : String.format(java.util.Locale.ROOT, "%.2f C", temperature);
+        addIndicator(indicators, "global_warming", "Global Warming", value, sampleYear,
+            "Nearest regional station: " + nearestRegion);
+    }
+
+    private void addCountryDeforestationIndicator(List<CountryClimateProfile.ClimateIndicator> indicators,
+            String countryName, int requestedYear) {
+        if (climateDataService == null || climateDataService.getDeforestationData() == null) return;
+        com.climasim.data.models.DeforestationData forest = climateDataService.getDeforestationData();
+        String match = forest.getAvailableCountries().stream()
+            .filter(name -> normalizeCountryName(name).equals(normalizeCountryName(countryName)))
+            .findFirst().orElse(null);
+        if (match == null) return;
+        List<Integer> years = forest.getAvailableYears();
+        Integer sampleYear = years.stream().min(java.util.Comparator.comparingInt(y -> Math.abs(y - requestedYear))).orElse(null);
+        if (sampleYear == null) return;
+        double lossHa = forest.getCountryDeforestationRate(match, sampleYear);
+        addIndicator(indicators, "deforestation", "Deforestation", String.format(java.util.Locale.ROOT,
+            "%.0f ha tree-cover loss", lossHa), sampleYear, "Country-level tree-cover dataset");
+    }
+
+    private void addCountryWeatherIndicator(List<CountryClimateProfile.ClimateIndicator> indicators,
+            String countryName, String countryCode, float latitude, float longitude, int requestedYear) {
+        if (climateDataService == null || climateDataService.getExtremeWeatherData() == null) return;
+        List<com.climasim.data.models.ExtremeWeatherData.DisasterEvent> events =
+            climateDataService.getExtremeWeatherData().getAllEvents();
+        List<com.climasim.data.models.ExtremeWeatherData.DisasterEvent> matches = events.stream().filter(event -> {
+            boolean namedMatch = normalizeCountryName(event.country).equals(normalizeCountryName(countryName))
+                || (countryCode != null && normalizeCountryName(event.country).equals(normalizeCountryName(countryCode)));
+            if (namedMatch) return true;
+            if (!Float.isFinite(latitude) || !Float.isFinite(longitude)) return false;
+            double latKm = (event.lat - latitude) * 111.0;
+            double lonKm = (event.lon - longitude) * 111.0 * Math.cos(Math.toRadians(latitude));
+            return Math.hypot(latKm, lonKm) <= 250.0;
+        }).toList();
+        if (matches.isEmpty()) return;
+        int sampleYear = matches.stream().mapToInt(event -> event.year)
+            .boxed().min(java.util.Comparator.comparingInt(y -> Math.abs(y - requestedYear))).orElse(requestedYear);
+        long count = matches.stream().filter(event -> event.year == sampleYear).count();
+        addIndicator(indicators, "extreme_weather", "Extreme Weather",
+            count + " recorded events", sampleYear, "Country/nearby EM-DAT events");
+    }
+
+    private static void addIndicator(List<CountryClimateProfile.ClimateIndicator> indicators,
+            String issueKey, String issueName, String value, Integer year, String scope) {
+        if (value != null) indicators.add(new CountryClimateProfile.ClimateIndicator(
+            issueKey, issueName, value, year, scope));
+    }
+
+    private static String formatFinite(double value, String format) {
+        return Double.isFinite(value) && value != 0.0
+            ? String.format(java.util.Locale.ROOT, format, value) : null;
+    }
+
     public java.util.List<SectorData> getSectorHistoricalData() {
         return sectorHistoricalData;
     }
@@ -1363,11 +1779,16 @@ public class DataManager {
                     String mode           = fields.get(3).trim();
                     String sector         = fields.get(4).trim();
                     String cluster        = fields.get(5).trim();
+                    String adoptionUnit   = fields.get(6).trim();
+                    String adoptionCurrent = fields.get(8).trim();
+                    String adoptionRange  = fields.get(9).trim();
                     String ghgImpactRange = fields.get(10).trim();
                     String costStr        = fields.get(11).trim();
                     String pollutants     = fields.get(12).trim();
                     String speed          = fields.get(13).trim();
                     String adaptBenefits  = fields.size() > 14 ? fields.get(14).trim() : "";
+                    String environmentBenefits = fields.size() > 15 ? fields.get(15).trim() : "";
+                    String humanBenefits = fields.size() > 16 ? fields.get(16).trim() : "";
 
                     double ghgLow = 0, ghgHigh = 0;
                     if (ghgImpactRange.contains("to")) {
@@ -1381,8 +1802,7 @@ public class DataManager {
                     try { costPerTon = Double.parseDouble(costStr); } catch (Exception ignored) {}
 
                     SolutionType type = mapSectorToType(sector);
-                    Solution solution = new Solution(solutionName,
-                        "Solution from " + sector + " sector: " + mode, type);
+                    Solution solution = new Solution(solutionName, mode, type);
 
                     solution.setGhgReductionLow(ghgLow);
                     solution.setGhgReductionHigh(ghgHigh);
@@ -1393,6 +1813,11 @@ public class DataManager {
                     solution.setMode(mode);
                     solution.setSector(sector);
                     solution.setCluster(cluster);
+                    solution.setAdoptionUnit(adoptionUnit);
+                    solution.setAdoptionCurrent(adoptionCurrent);
+                    solution.setAdoptionAchievableRange(adoptionRange);
+                    solution.setEnvironmentBenefits(environmentBenefits);
+                    solution.setHumanWellbeingBenefits(humanBenefits);
                     solution.setClimateAdaptationBenefits(
                         adaptBenefits.isEmpty() ? new ArrayList<>()
                             : Arrays.stream(adaptBenefits.split(","))
@@ -1433,46 +1858,71 @@ public class DataManager {
         return c;
     }
 
-    /** Real topic-relevance filter — matches on Solution name and the
-     *  "Climate Adaptation Benefits" column, since SolutionType/Sector/Cluster
-     *  are too coarse (Coastal Wetlands and Forests share both). */
+    /** Returns the curated, impact-ranked Drawdown records indexed for a topic. */
     public List<Solution> getSolutionsForTopic(ClimateTopic topic) {
-        return solutionsCache.values().stream()
-            .filter(s -> matchesTopic(s, topic))
-            .sorted((a, b) -> Double.compare(b.getGhgReductionHigh(), a.getGhgReductionHigh()))
-            .collect(Collectors.toList());
+        if (topic == null) return new ArrayList<>();
+        return new ArrayList<>(solutionsByTopic.getOrDefault(topic, new ArrayList<>()));
     }
 
     private boolean matchesTopic(Solution s, ClimateTopic topic) {
         String name = s.getName()   != null ? s.getName().toLowerCase()   : "";
         String sector = s.getSector() != null ? s.getSector().toLowerCase() : "";
+        String cluster = s.getCluster() != null ? s.getCluster().toLowerCase() : "";
+        String categories = sector + " " + cluster;
         String benefits = s.getClimateAdaptationBenefits() != null
             ? String.join(",", s.getClimateAdaptationBenefits()).toLowerCase() : "";
+        String pollutants = s.getClimatePollutants() != null
+            ? String.join(",", s.getClimatePollutants()).toUpperCase()
+                .replace("₂", "2").replace("₄", "4").replaceAll("\\s+", "") : "";
+        boolean quantified = s.getGhgReductionHigh() > 0;
+        pollutants = pollutants.replace(String.valueOf((char) 0x2082), "2")
+            .replace(String.valueOf((char) 0x2084), "4");
 
         switch (topic) {
             case DEFORESTATION:
-                return name.contains("forest");
+                return containsAny(name, "forest", "forestry", "agroforestry", "tree intercropping", "silvopasture");
             case SEA_LEVEL:
-                // "coastal"/"mangrove"/"marsh"/"seagrass" confirmed in this CSV;
-                // "seafloor" confirmed from your own screenshot's solution list.
-                return name.contains("coastal") || name.contains("mangrove")
-                    || name.contains("marsh") || name.contains("seagrass")
-                    || name.contains("wetland") || name.contains("seafloor");
+                return containsAny(name, "coastal", "mangrove", "marsh", "seagrass", "wetland", "seafloor", "shoreline");
             case EXTREME_WEATHER:
-                return benefits.contains("extreme weather") || benefits.contains("flood")
-                    || benefits.contains("drought") || benefits.contains("wildfire")
-                    || benefits.contains("heat stress");
+                return containsAny(benefits, "extreme weather", "flood", "drought", "wildfire", "heat stress");
             case CO2_OCEAN:
-                // sector.contains("other energy") is deliberate: methane
-                // solutions (Coal Mine Methane, Oil & Gas Methane) don't match
-                // any branch in mapSectorToType() and fall through to TECHNOLOGY,
-                // so SolutionType alone would miss them here.
-                return s.getType() == SolutionType.CARBON_CAPTURE
-                    || sector.contains("other energy") || name.contains("ocean");
+                // Atmospheric CO2 removal reduces the CO2 available to dissolve
+                // into seawater; coastal blue-carbon records are also directly relevant.
+                return categories.contains("carbon removal")
+                    || containsAny(name, "ocean alkalinity", "coastal", "mangrove", "seagrass", "salt marsh");
             case WARMING:
+                return quantified && containsAny(sector, "electricity", "transportation", "buildings", "industry", "energy")
+                    && !sector.contains("carbon removal");
             case ARCTIC_ICE:
+                // Methane and black-carbon controls directly target short-lived
+                // climate forcers that amplify Arctic warming and ice loss.
+                return quantified && (pollutants.contains("CH4") || pollutants.contains("BC"));
+            case CO2_EMISSIONS:
+                return quantified && (pollutants.contains("CO2") || categories.contains("carbon removal"));
+            case COUNTRY_EMISSIONS:
+                return quantified && !sector.contains("geoengineering");
             default:
-                return s.getType() == SolutionType.RENEWABLE_ENERGY || benefits.contains("heat stress");
+                return false;
+        }
+    }
+
+    private boolean containsAny(String text, String... terms) {
+        for (String term : terms) if (text.contains(term)) return true;
+        return false;
+    }
+
+    private void buildSolutionIndices() {
+        solutionsByTopic.clear();
+        for (ClimateTopic topic : ClimateTopic.values()) {
+            List<Solution> relevant = solutionsCache.values().stream()
+                .filter(solution -> matchesTopic(solution, topic))
+                .sorted((a, b) -> {
+                    int impactOrder = Double.compare(b.getGhgReductionHigh(), a.getGhgReductionHigh());
+                    return impactOrder != 0 ? impactOrder : a.getName().compareToIgnoreCase(b.getName());
+                })
+                .limit(MAX_SOLUTIONS_PER_TOPIC)
+                .collect(Collectors.toList());
+            solutionsByTopic.put(topic, relevant);
         }
     }
 
@@ -1516,59 +1966,20 @@ public class DataManager {
     
 
 private void buildDataIndices() {
-    // Clear existing
+    // Country rating records do not carry a climate-topic field, so do not
+    // misclassify every country as GLOBAL_WARMING through the legacy fallback.
     issuesByType.clear();
-    
-    for (ClimateIssue issue : climateIssuesCache.values()) {
-        // Determine issue type from title/description
-        IssueType type = determineIssueType(issue);
-        issuesByType.computeIfAbsent(type, k -> new ArrayList<>()).add(issue);
-    }
-    
-    System.out.println(" Built indices for " + issuesByType.size() + " issue types");
+    buildSolutionIndices();
+    System.out.println(" Built solution indices for " + solutionsByTopic.size()
+        + " climate topics from " + solutionsCache.size() + " unique Drawdown solutions");
 }
 
-private IssueType determineIssueType(ClimateIssue issue) {
-    String title = issue.getTitle().toLowerCase();
-    String desc = issue.getDescription().toLowerCase();
-    
-    if (title.contains("temperature") || title.contains("warming") || 
-        desc.contains("temperature") || desc.contains("warming")) {
-        return IssueType.GLOBAL_WARMING;
-    }
-    if (title.contains("forest") || title.contains("deforestation") ||
-        desc.contains("forest") || desc.contains("deforestation")) {
-        return IssueType.DEFORESTATION;
-    }
-    if (title.contains("ocean") || title.contains("acidification") ||
-        desc.contains("ocean") || desc.contains("acidification")) {
-        return IssueType.OCEAN_ACIDIFICATION;
-    }
-    if (title.contains("extreme") || title.contains("weather") ||
-        desc.contains("storm") || desc.contains("flood") || desc.contains("drought")) {
-        return IssueType.EXTREME_WEATHER;
-    }
-    if (title.contains("ice") || title.contains("arctic") || title.contains("polar") ||
-        desc.contains("ice") || desc.contains("arctic")) {
-        return IssueType.ICE_MELTING;
-    }
-    if (title.contains("biodiversity") || title.contains("species") ||
-        desc.contains("biodiversity") || desc.contains("extinction")) {
-        return IssueType.BIODIVERSITY_LOSS;
-    }
-    
-    return IssueType.GLOBAL_WARMING; // default
-}
-
-private void saveYearlyClimateData() {
+private void saveYearlyClimateData(String sourceFingerprint) {
     try {
-        File outputDir = new File("src/main/resources" + DATA_PATH);
-        if (outputDir.mkdirs()) {
-            System.out.println("Created data directory");
-        }
-        File outputFile = new File(outputDir, CLIMATE_DATA_FILE);
-        objectMapper.writerWithDefaultPrettyPrinter().writeValue(outputFile, yearlyDataCache);
-        System.out.println("Saved yearly climate data to: " + outputFile.getAbsolutePath());
+        ClimateDataCacheStore store = new ClimateDataCacheStore(
+            objectMapper, ClimateDataCacheStore.defaultCacheFile());
+        store.save(yearlyDataCache, sourceFingerprint);
+        System.out.println("Saved yearly climate cache to: " + store.cacheFile());
     } catch (Exception e) {
         System.err.println("Failed to save yearly climate data: " + e.getMessage());
     }
@@ -1577,6 +1988,18 @@ private void saveYearlyClimateData() {
 // Public API methods
 public YearlyClimateData getClimateDataForYear(int year) {
     return yearlyDataCache.get(year);
+}
+
+public Double getAnnualTemperatureAnomalyForYear(int year) {
+    return tempAnomalyCache.get(year);
+}
+
+public Double getOceanPHForYear(int year) {
+    return oceanPHData.get(year);
+}
+
+public int getOceanPHObservationCount() {
+    return oceanPHData.size();
 }
 
 public Set<Integer> getAvailableYears() {
@@ -1621,26 +2044,25 @@ public ClimateDataService getClimateService() {
 }
 
 public List<Solution> getSolutionsForIssue(String issueTitle) {
-    List<Solution> relevantSolutions = new ArrayList<>();
-    String lowerTitle = issueTitle.toLowerCase();
-
-    if (lowerTitle.contains("temperature") || lowerTitle.contains("warming")) {
-        relevantSolutions.addAll(getSolutionsByType(SolutionType.RENEWABLE_ENERGY));
-        relevantSolutions.addAll(getSolutionsByType(SolutionType.CARBON_CAPTURE));
-    } else if (lowerTitle.contains("forest") || lowerTitle.contains("deforestation")) {
-        relevantSolutions.addAll(getSolutionsByType(SolutionType.REFORESTATION));
-        relevantSolutions.addAll(getSolutionsByType(SolutionType.CONSERVATION));
-    } else if (lowerTitle.contains("ocean")) {
-        relevantSolutions.addAll(getSolutionsByType(SolutionType.CONSERVATION));
-        relevantSolutions.addAll(getSolutionsByType(SolutionType.POLICY_CHANGE));
-    } else {
-        relevantSolutions.add(getSolution("Solar Energy Expansion"));
-        relevantSolutions.add(getSolution("Climate Policy Reform"));
-        relevantSolutions.add(getSolution("Individual Climate Action"));
-    }
-
-    return relevantSolutions.stream().filter(s -> s != null).collect(Collectors.toList());
+    ClimateTopic topic = resolveClimateTopic(issueTitle);
+    return topic == null ? new ArrayList<>() : getSolutionsForTopic(topic);
 }
+
+    public ClimateTopic resolveClimateTopic(String issueTitle) {
+        if (issueTitle == null) return null;
+        String title = issueTitle.toLowerCase().replace('\u2082', '2').replace('_', ' ').replace('-', ' ').trim();
+        if (title.contains("country emission")) return ClimateTopic.COUNTRY_EMISSIONS;
+        if (title.equals("co2") || title.contains("co2 emission")) return ClimateTopic.CO2_EMISSIONS;
+        if (title.contains("emissions")) return ClimateTopic.COUNTRY_EMISSIONS;
+        if (title.contains("arctic") || title.contains("polar ice") || title.contains("ice loss")) return ClimateTopic.ARCTIC_ICE;
+        if (title.contains("extreme weather") || title.contains("disaster")) return ClimateTopic.EXTREME_WEATHER;
+        if (title.contains("sea level") || title.contains("coastal")) return ClimateTopic.SEA_LEVEL;
+        if (title.contains("deforest") || title.contains("forest")) return ClimateTopic.DEFORESTATION;
+        if (title.contains("ocean") || title.contains("ocean ph") || title.contains("acidification")) return ClimateTopic.CO2_OCEAN;
+        if (title.contains("warming") || title.contains("temperature") || title.contains("global")) return ClimateTopic.WARMING;
+        if (title.contains("climate action")) return ClimateTopic.COUNTRY_EMISSIONS;
+        return null;
+    }
 
 /**
  * NEW: Get heatmap data for globe visualization
@@ -1920,6 +2342,7 @@ public CompletableFuture<Boolean> refreshData() {
     climateIssuesCache.clear();
     solutionsCache.clear();
     issuesByType.clear();
+    solutionsByTopic.clear();
     realTemperatureData.clear();
     regionCoordinates.clear();
     tempAnomalyCache.clear();

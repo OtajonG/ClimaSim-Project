@@ -183,34 +183,38 @@ public class TemperatureCloudRenderer {
         glBufferSubData(GL_ARRAY_BUFFER, 0, buf);
         memFree(buf);
 
-        glDisable(GL_DEPTH_TEST);
-        glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        boolean depthTestWasEnabled = org.lwjgl.opengl.GL11.glIsEnabled(GL_DEPTH_TEST);
+        boolean blendWasEnabled = org.lwjgl.opengl.GL11.glIsEnabled(GL_BLEND);
+        boolean depthMaskWasEnabled = org.lwjgl.opengl.GL11.glGetBoolean(org.lwjgl.opengl.GL11.GL_DEPTH_WRITEMASK);
+        int previousProgram = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL20.GL_CURRENT_PROGRAM);
+        int previousVao = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_VERTEX_ARRAY_BINDING);
+        int blendSrc = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_BLEND_SRC);
+        int blendDst = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_BLEND_DST);
+        try {
+            glEnable(GL_DEPTH_TEST);
+            glEnable(GL_BLEND);
+            org.lwjgl.opengl.GL11.glDepthMask(false);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
-        pointShader.use();
-        
-        pointShader.setView(viewMatrix);
-        pointShader.setProjection(projectionMatrix);
-        pointShader.setPointSize(12.0f);  // Medium-large soft clouds
-        pointShader.setGlowFactor(0.6f);
-
-        glDrawArrays(GL_POINTS, 0, currentPointCount);
-
-        pointShader.unbind();
-        glBindVertexArray(0);
-
-        glDisable(GL_BLEND);
-        glEnable(GL_DEPTH_TEST);
+            pointShader.use();
+            pointShader.setModel(globeModelMatrix);
+            pointShader.setView(viewMatrix);
+            pointShader.setProjection(projectionMatrix);
+            pointShader.setPointSize(12.0f);  // Medium-large soft clouds
+            pointShader.setGlowFactor(0.6f);
+            glDrawArrays(GL_POINTS, 0, currentPointCount);
+        } finally {
+            org.lwjgl.opengl.GL20.glUseProgram(previousProgram);
+            org.lwjgl.opengl.GL30.glBindVertexArray(previousVao);
+            org.lwjgl.opengl.GL11.glDepthMask(depthMaskWasEnabled);
+            glBlendFunc(blendSrc, blendDst);
+            if (blendWasEnabled) glEnable(GL_BLEND); else glDisable(GL_BLEND);
+            if (depthTestWasEnabled) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
+        }
     }
 
     private static Vector3f latLonToSphere(float latDeg, float lonDeg, float radius) {
-        float lat = (float) Math.toRadians(latDeg);
-        float lon = (float) Math.toRadians(lonDeg);
-        return new Vector3f(
-            radius * (float) Math.cos(lat) * (float) Math.cos(lon),
-            radius * (float) Math.sin(lat),
-            -radius * (float) Math.cos(lat) * (float) Math.sin(lon)
-        );
+        return com.climasim.globe.GeoMath.latLonToPosition(latDeg, lonDeg, radius);
     }
 
     // ✅ SAME COLOR FUNCTION AS HEATMAP

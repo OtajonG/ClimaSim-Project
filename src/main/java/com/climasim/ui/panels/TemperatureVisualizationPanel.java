@@ -9,6 +9,8 @@ import com.climasim.data.DataManager;
 import com.climasim.data.models.GlobalHeatmapData;
 import com.climasim.data.models.GlobalHeatmapData.RegionHeatPoint;
 import com.climasim.globe.Globe;
+import com.climasim.ui.UIManager;
+import com.climasim.ui.UILayoutManager;
 import com.climasim.visualization.HeatMap;
 
 import imgui.ImGui;
@@ -87,8 +89,9 @@ public class TemperatureVisualizationPanel {
         
     public void renderUI() {
         try {
-            ImGui.setNextWindowPos(10, 10);
-            ImGui.setNextWindowSize(350, 400);
+            UILayoutManager.Rect dock = UIManager.getInstance().getUILayoutManager().get().rightContent;
+            float mainHeight = showDataPanel ? dock.height * 0.62f : dock.height;
+            UIManager.applyPanelBounds(new UILayoutManager.Rect(dock.x, dock.y, dock.width, mainHeight));
             ImGui.begin("Temperature Analysis (1981-2024)");
             
             ImGui.text("Global Temperature Change Visualization");
@@ -159,7 +162,9 @@ public class TemperatureVisualizationPanel {
             ImGui.end();
             
             if (showDataPanel) {
-                renderDataPanel();
+                float dataY = dock.y + mainHeight + 6.0f;
+                renderDataPanel(new UILayoutManager.Rect(dock.x, dataY, dock.width,
+                    Math.max(0.0f, dock.bottom() - dataY)));
             }
             
         } catch (Exception e) {
@@ -168,10 +173,9 @@ public class TemperatureVisualizationPanel {
         }
     }
     
-    private void renderDataPanel() {
+    private void renderDataPanel(UILayoutManager.Rect bounds) {
         try {
-            ImGui.setNextWindowPos(370, 10);
-            ImGui.setNextWindowSize(300, 400);
+            UIManager.applyPanelBounds(bounds);
             ImGui.begin("Temperature Data - " + currentYear);
             
             ImGui.text("Regional Temperature Changes");
@@ -213,13 +217,17 @@ public class TemperatureVisualizationPanel {
     }
     
     public void render3D(Matrix4f viewMatrix, Matrix4f projectionMatrix, float brightness) {
+        render3D(viewMatrix, projectionMatrix, brightness, globe.getModelMatrix());
+    }
+
+    public void render3D(Matrix4f viewMatrix, Matrix4f projectionMatrix, float brightness,
+                         Matrix4f globeModelSnapshot) {
         if (showGlobe) {
-            globe.render(viewMatrix, projectionMatrix, brightness);
+            globe.render(viewMatrix, projectionMatrix, brightness, globeModelSnapshot);
         }
         
         if (showParticles) {
-            Matrix4f globeModel = globe.getModelMatrix();
-            heatMap.render(viewMatrix, projectionMatrix, globeModel);
+            heatMap.render(viewMatrix, projectionMatrix, globeModelSnapshot);
         }
     }
     

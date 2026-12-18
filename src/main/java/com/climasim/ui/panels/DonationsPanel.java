@@ -4,6 +4,7 @@ import com.climasim.data.DataManager;
 import com.climasim.data.models.Solution;
 import com.climasim.state.AppState;
 import com.climasim.state.StateManager;
+import com.climasim.ui.UIManager;
 import imgui.ImGui;
 import imgui.flag.ImGuiWindowFlags;
 import imgui.type.ImString;
@@ -23,6 +24,8 @@ public class DonationsPanel {
     private int selectedProjectIndex = 0;
     private float totalRaised = 125847.50f; // This can be a static or loaded value
     private String lastAppliedDonationContext = null;
+    private String donationNotice = null;
+    private boolean donationNoticeSuccess;
 
     public void render() {
         // FIX: Get singleton instances inside the render method.
@@ -55,10 +58,11 @@ public class DonationsPanel {
             }
         }
 
-        ImGui.setNextWindowPos(ImGui.getMainViewport().getWorkSizeX() / 2f - 300, 40);
-        ImGui.setNextWindowSize(600, 500);
+        UIManager.applyPanelBounds(UIManager.getInstance().getUILayoutManager().get().rightContent);
 
         if (ImGui.begin(" Support Climate Action", ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoResize)) {
+            if (ImGui.button("[X] Close", ImGui.getContentRegionAvailX(), 26.0f))
+                UIManager.getInstance().closeSecondaryPanel();
             ImGui.text("Your small contribution can make a big difference for our planet.");
             if (donationContext != null) {
                 ImGui.textColored(0.4f, 0.85f, 1.0f, 1.0f, "Supporting: " + donationContext);
@@ -80,6 +84,7 @@ public class DonationsPanel {
 
             // Donation amount
             ImGui.text("Donation Amount (RM):");
+            ImGui.setNextItemWidth(ImGui.getContentRegionAvailX());
             ImGui.inputText("##amount", donationAmount);
             if (ImGui.button("RM 1"))
                 donationAmount.set("1.00");
@@ -115,38 +120,32 @@ public class DonationsPanel {
 
             ImGui.spacing();
 
+            if (donationNotice != null) {
+                ImGui.textColored(donationNoticeSuccess ? 0.45f : 1.0f,
+                    donationNoticeSuccess ? 0.9f : 0.35f, 0.35f, 1.0f, donationNotice);
+            }
+
             // Donate button
             // Donate button
             if (ImGui.button(" Donate Now", -1, 40)) {
                 try {
                     float amount = Float.parseFloat(donationAmount.get());
                     if (amount <= 0) {
-                        ImGui.openPopup("Invalid Amount");
+                        donationNotice = "Please enter an amount greater than RM 0.";
+                        donationNoticeSuccess = false;
                     } else {
                         totalRaised += amount;
                         if (selectedProjectIndex < projects.size()) {
                             System.out.println("Donation of RM" + amount + " processed for "
                                     + projects.get(selectedProjectIndex).getName());
                         }
-                        ImGui.openPopup("Donation Success");
+                        donationNotice = "Thank you. Your contribution has been recorded.";
+                        donationNoticeSuccess = true;
                     }
                 } catch (NumberFormatException e) {
-                    ImGui.openPopup("Invalid Amount");
+                    donationNotice = "Please enter a valid donation amount.";
+                    donationNoticeSuccess = false;
                 }
-            }
-            // Popups
-            renderPopups();
-        }
-        ImGui.end();
-
-        // Navigation
-        ImGui.setNextWindowPos(ImGui.getMainViewport().getWorkSizeX() / 2f - 100,
-                ImGui.getMainViewport().getWorkSizeY() - 70);
-        ImGui.setNextWindowSize(200, 60);
-        if (ImGui.begin("Navigation##donations",
-                ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoBackground)) {
-            if (ImGui.button("Back to Solutions", -1, 40)) {
-                stateManager.setState(AppState.SOLUTIONS_VIEW);
             }
         }
         ImGui.end();
@@ -180,23 +179,4 @@ public class DonationsPanel {
         }
     }
 
-    // Helper method for popups
-    private void renderPopups() {
-        if (ImGui.beginPopupModal("Donation Success", ImGuiWindowFlags.AlwaysAutoResize)) {
-            ImGui.text(" Thank you for your generous donation!");
-            ImGui.text("Your contribution will make a real difference.");
-            ImGui.separator();
-            if (ImGui.button("Close", 120, 0)) {
-                ImGui.closeCurrentPopup();
-            }
-            ImGui.endPopup();
-        }
-        if (ImGui.beginPopupModal("Invalid Amount", ImGuiWindowFlags.AlwaysAutoResize)) {
-            ImGui.text(" Please enter a valid donation amount.");
-            if (ImGui.button("OK", 120, 0)) {
-                ImGui.closeCurrentPopup();
-            }
-            ImGui.endPopup();
-        }
-    }
 }

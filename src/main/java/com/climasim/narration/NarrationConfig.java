@@ -1,41 +1,102 @@
 package com.climasim.narration;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 
-/**
- * Configuration for TTS Narration System
- */
-public class NarrationConfig {
+/** Portable paths and runtime discovery for optional external Coqui TTS. */
+public final class NarrationConfig {
+    public static final String OUTPUT_DIR = Path.of(
+        System.getProperty("user.home", "."), ".climasim", "narration", "cache").toString();
+    private static final String SCRIPT_RESOURCE = "python_scripts/tts_narrator.py";
+    private static final String VOICE_RESOURCE = "narration/narrator_voice.wav";
 
-    // Python executable
-    public static final String PYTHON_COMMAND = 
-        "D:\\c_backup\\desktop_C\\climasim-project\\tts_env\\Scripts\\python.exe";
+    private NarrationConfig() {}
 
-    // ✅ FIXED: Correct path to tts_narrator.py
-    public static final String TTS_SCRIPT_PATH =
-        "src/main/java/com/climasim/python_scripts/tts_narrator.py";
+    public record TtsRuntime(String pythonCommand, Path scriptPath, Path voiceSamplePath) {}
 
-    // ✅ FIXED: Voice sample path (absolute-safe via project root)
-    public static final String VOICE_SAMPLE_PATH =
-        "src/main/java/com/climasim/narration/narrator_voice.wav";
+    static String resolvePythonCommand(String property, String environment, String osName) {
+        if (property != null && !property.isBlank()) return property.trim();
+        if (environment != null && !environment.isBlank()) return environment.trim();
+        return osName != null && osName.toLowerCase(java.util.Locale.ROOT).contains("win")
+            ? "python" : "python3";
+    }
 
-    // Output directory for dynamically generated audio
-    public static final String OUTPUT_DIR = "narration_cache/dynamic";
+    public static Optional<TtsRuntime> findTtsRuntime() {
+        String python = resolvePythonCommand(System.getProperty("climasim.tts.python"),
+            System.getenv("CLIMASIM_TTS_PYTHON"), System.getProperty("os.name", ""));
+        if (!isExecutableAvailable(python)) {
+            System.err.println("[NARRATION] TTS unavailable; configure climasim.tts.python or CLIMASIM_TTS_PYTHON");
+            return Optional.empty();
+        }
+        try {
+            Path script = extractResource(SCRIPT_RESOURCE, "tts_narrator.py");
+            Path voice = extractResource(VOICE_RESOURCE, "narrator_voice.wav");
+            if (script == null || voice == null) {
+                System.err.println("[NARRATION] TTS script or voice sample is missing from the classpath");
+                return Optional.empty();
+            }
+            return Optional.of(new TtsRuntime(python, script, voice));
+        } catch (IOException e) {
+            System.err.println("[NARRATION] Could not prepare TTS assets: " + e.getMessage());
+            return Optional.empty();
+        }
+    }
 
-    // Settings
-    public static final boolean CACHE_AUDIO = true;
-    public static final long NARRATION_COOLDOWN_MS = 5000; // 5 seconds
+    static boolean isExecutableAvailable(String executable) {
+        Process process = null;
+        try {
+            process = new ProcessBuilder(executable, "-c",
+                "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('TTS') else 1)")
+                .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+            if (!process.waitFor(3, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                return false;
+            }
+            return process.exitValue() == 0;
+        } catch (IOException e) {
+            return false;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        } finally {
+            if (process != null && process.isAlive()) process.destroyForcibly();
+        }
+    }
 
-    public static String getAbsolutePath(String relativePath) {
-        return Paths.get(relativePath).toAbsolutePath().toString();
+    private static Path extractResource(String resourcePath, String fileName) throws IOException {
+        Path assetDirectory = Path.of(OUTPUT_DIR).resolve("tts-assets");
+        Files.createDirectories(assetDirectory);
+        Path target = assetDirectory.resolve(fileName);
+        if (Files.isRegularFile(target) && Files.size(target) > 0) return target;
+        try (InputStream input = NarrationConfig.class.getClassLoader().getResourceAsStream(resourcePath)) {
+            if (input == null) return null;
+            Path temporary = Files.createTempFile(assetDirectory, "tts-asset-", ".tmp");
+            try {
+                Files.copy(input, temporary, StandardCopyOption.REPLACE_EXISTING);
+                try {
+                    Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING,
+                        StandardCopyOption.ATOMIC_MOVE);
+                } catch (AtomicMoveNotSupportedException e) {
+                    Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
+                }
+            } finally {
+                Files.deleteIfExists(temporary);
+            }
+        }
+        return Files.isRegularFile(target) && Files.size(target) > 0 ? target : null;
     }
 
     public static void initialize() {
-        Path outputPath = Paths.get(OUTPUT_DIR);
-        if (!outputPath.toFile().exists()) {
-            outputPath.toFile().mkdirs();
-            System.out.println("Created narration output directory: " + OUTPUT_DIR);
+        try {
+            Files.createDirectories(Path.of(OUTPUT_DIR));
+        } catch (IOException e) {
+            System.err.println("Could not create narration cache directory: " + e.getMessage());
         }
     }
 }

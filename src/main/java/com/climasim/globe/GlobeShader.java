@@ -21,6 +21,7 @@ import static org.lwjgl.opengl.GL20.glGetProgrami;
 import static org.lwjgl.opengl.GL20.glGetShaderInfoLog;
 import static org.lwjgl.opengl.GL20.glGetShaderi;
 import static org.lwjgl.opengl.GL20.glGetUniformLocation;
+import static org.lwjgl.opengl.GL20.glGetUniformfv;
 import static org.lwjgl.opengl.GL20.glLinkProgram;
 import static org.lwjgl.opengl.GL20.glShaderSource;
 import static org.lwjgl.opengl.GL20.glUniform1f;
@@ -74,7 +75,7 @@ public class GlobeShader {
             "        float specVal = textureLod(specularTexture, aTexCoord, 4.0).r;\n" +
             "        float landHeight = 1.0 - specVal;\n" +
             "        float polarSuppress = smoothstep(0.0, 0.08, aTexCoord.y) *\n" +
-            "                              smoothstep(1.0, 0.92, aTexCoord.y);\n" +
+            "                              (1.0 - smoothstep(0.92, 1.0, aTexCoord.y));\n" +
             "        displacedPos = aPos + aNormal * max(landHeight, 0.0) * displacementScale * polarSuppress;\n" +
             "    }\n" +
             "    FragPos   = vec3(model * vec4(displacedPos, 1.0));\n" +
@@ -159,6 +160,7 @@ public class GlobeShader {
             "uniform float textureBlend;\n" +
             "uniform float seasonalVariation;\n" +
             "uniform float climateDataInfluence;\n" +
+            "uniform float scientificView;\n" +
             "uniform float temperatureChange;\n" +
             "uniform float iceCapReduction;\n" +
             "uniform float forestLoss;\n" +
@@ -190,7 +192,7 @@ public class GlobeShader {
             // In explorer mode this returns black (skipped entirely)
             // -----------------------------------------------------------------
             "vec3 getCityLights(vec2 uv, float NdotL) {\n" +
-            "    float nightFactor = smoothstep(-0.05, -0.3, NdotL);\n" +
+            "    float nightFactor = 1.0 - smoothstep(-0.3, -0.05, NdotL);\n" +
             "    if (nightFactor < 0.001) return vec3(0.0);\n" +
             "    vec3 lights = texture(nightTexture, uv).rgb * 0.15;\n" +
             "    lights = mix(lights, lights * vec3(1.0, 0.65, 0.35), pollutionLevel * 0.5);\n" +
@@ -244,7 +246,7 @@ public class GlobeShader {
             "    vec3 meltIce = mix(iceColor, vec3(0.55, 0.68, 0.78), iceCapReduction * 0.5);\n" +
             "    if (uv.y < arcticThresh) {\n" +
             "        float s = (iceCapsIntensity - iceCapReduction) *\n" +
-            "                  smoothstep(arcticThresh, 0.07, uv.y);\n" +
+            "                  (1.0 - smoothstep(0.07, arcticThresh, uv.y));\n" +
             "        color = mix(color, meltIce * polarBrightness, max(s, 0.0));\n" +
             "    }\n" +
             "    if (uv.y > antarcticThresh) {\n" +
@@ -279,7 +281,7 @@ public class GlobeShader {
             "        float sunFacing = dot(N, sunDir);\n" +
             "\n" +
             "        // Gentle sunset tint only at the thin border where day turns to night\n" +
-            "        float twilight = smoothstep(-0.2, 0.0, sunFacing) * smoothstep(0.2, 0.0, sunFacing);\n" +
+            "        float twilight = smoothstep(-0.2, 0.0, sunFacing) * (1.0 - smoothstep(0.0, 0.2, sunFacing));\n" +
             "        atmColor       = mix(atmColor, vec3(1.0, 0.5, 0.25), twilight * 0.4);\n" +
             "\n" +
             "        // Soft fade into the dark side of the planet\n" +
@@ -308,7 +310,7 @@ public class GlobeShader {
             "    vec3 surfaceColor;\n" +
             "    if (isWater) {\n" +
             // In explorer mode pass NdotL=1 so ocean gets full specular
-            "        float effectiveNdotL = explorerMode > 0.5 ? 1.0 : NdotL;\n" +
+            "        float effectiveNdotL = nightSideVisibility > 0.5 ? NdotL : 1.0;\n" +
             "        surfaceColor = getOceanColor(TexCoord, geoN, sunDir, V, effectiveNdotL);\n" +
             "    } else {\n" +
             "        surfaceColor = getLandColor(TexCoord);\n" +
@@ -320,6 +322,13 @@ public class GlobeShader {
             "                         * max(NdotL, 0.0) * (1.0 - specMask);\n" +
             "        surfaceColor += vec3(landSpec);\n" +
             "    }\n" +
+            "    if (scientificView > 0.5) {\n" +
+            "        float latGrid = 1.0 - smoothstep(0.006, 0.018, abs(fract(TexCoord.y * 18.0) - 0.5));\n" +
+            "        float lonGrid = 1.0 - smoothstep(0.006, 0.018, abs(fract(TexCoord.x * 36.0) - 0.5));\n" +
+            "        float graticule = max(latGrid, lonGrid);\n" +
+            "        surfaceColor = mix(surfaceColor, surfaceColor * vec3(0.84, 1.02, 1.08), 0.22);\n" +
+            "        surfaceColor = mix(surfaceColor, vec3(0.12, 0.68, 0.78), graticule * 0.35);\n" +
+            "    }\n" +
             "\n" +
 
             // ── CLOUDS — unchanged ────────────────────────────────────────────
@@ -328,7 +337,7 @@ public class GlobeShader {
             "    float cloudLight = clamp(NdotL * 1.0 + 0.05, 0.05, 1.0);\n" +
             "    vec3  cloudColor  = vec3(cloudLight) * cloudDetail;\n" +
             "    surfaceColor = mix(surfaceColor, cloudColor, cloudCover);\n" +
-            "    float cloudShadow = explorerMode > 0.5\n" +
+            "    float cloudShadow = nightSideVisibility < 0.5\n" +
             "        ? 1.0 - cloudCover * cloudShadowing * 0.3    // explorer: soft shadow only\n" +
             "        : 1.0 - cloudCover * cloudShadowing * max(NdotL, 0.0);\n" +
             "\n" +
@@ -340,7 +349,7 @@ public class GlobeShader {
             "    float lambert = clamp(NdotL, 0.0, 1.0);\n" +
             "    float shading  = mix(0.55, 1.0, lambert);\n" +
             "    float diffuseFactor;\n" +
-            "    if (explorerMode > 0.5) {\n" +
+            "    if (nightSideVisibility < 0.5) {\n" +
             "        diffuseFactor = shading;\n" +
             "    } else {\n" +
             "        diffuseFactor = smoothstep(-0.22, 0.28, NdotL) * shading;\n" +
@@ -349,14 +358,14 @@ public class GlobeShader {
             "\n" +
 
             // ── CITY LIGHTS — only in realistic mode ──────────────────────────
-            "    vec3 cityLights = explorerMode > 0.5\n" +
+            "    vec3 cityLights = nightSideVisibility < 0.5\n" +
             "        ? vec3(0.0)                    // explorer: no city lights (all day)\n" +
             "        : getCityLights(TexCoord, NdotL);\n" +
             "\n" +
 
             // ── COMBINE DAY / NIGHT ───────────────────────────────────────────
             "    vec3 finalColor;\n" +
-            "    if (explorerMode > 0.5) {\n" +
+            "    if (nightSideVisibility < 0.5) {\n" +
             "        finalColor = surfaceColor * (ambient + diffuse);\n" +
             "    } else {\n" +
             "        float dayBlend    = smoothstep(-0.22, 0.28, NdotL);\n" +
@@ -371,20 +380,20 @@ public class GlobeShader {
             "        vec3  daySurface   = surfaceColor * (ambient + diffuse);\n" +
             "        finalColor         = mix(nightSurface, daySurface, dayBlend);\n" +
             "        float twilight = smoothstep(-0.22, 0.0, NdotL) *\n" +
-            "                         smoothstep(0.28, 0.0, NdotL);\n" +
+            "                         (1.0 - smoothstep(0.0, 0.28, NdotL));\n" +
             "        finalColor = mix(finalColor,\n" +
             "            finalColor * vec3(1.4, 0.85, 0.5), twilight * 0.5);\n" +
             "    }\n" +
             "\n" +
 
-            "    if (explorerMode < 0.5) {\n" +
+            "    if (nightSideVisibility > 0.5) {\n" +
             "        float limb     = dot(geoN, V);\n" +
             "        float limbDark = smoothstep(0.0, 0.55, limb);\n" +
             "        finalColor = mix(finalColor * 0.88, finalColor, limbDark);\n" +
             "    }\n" +
             // ── HORIZON HAZE (Aerial Perspective Layer) ───────────────────────
             "    float surfaceHaze = pow(1.0 - max(0.0, dot(geoN, V)), 4.0);\n" +
-            "    float hazeIntensity = explorerMode > 0.5 ? 0.25 : 0.45 * smoothstep(-0.15, 0.25, NdotL);\n" +
+            "    float hazeIntensity = nightSideVisibility < 0.5 ? 0.25 : 0.45 * smoothstep(-0.15, 0.25, NdotL);\n" +
             "    vec3 hazeColor = vec3(0.24, 0.56, 1.0);\n" +
             "    finalColor = mix(finalColor, hazeColor * sunColor, surfaceHaze * hazeIntensity * atmosphereDensity);\n" +
             "\n" +
@@ -506,6 +515,26 @@ public class GlobeShader {
     public void setInt(String name, int value) {
         int location = glGetUniformLocation(shaderProgram, name);
         if (location != -1) glUniform1i(location, value);
+    }
+
+    /** Read back the active draw's uniforms for short-lived render diagnostics. */
+    public void debugLogUniforms(String... names) {
+        for (String name : names) {
+            int location = glGetUniformLocation(shaderProgram, name);
+            if (location == -1) {
+                System.out.printf("[GLOBE-UNIFORM] %s: inactive (location=-1)%n", name);
+                continue;
+            }
+            int size = ("model".equals(name) || "view".equals(name) || "projection".equals(name)) ? 16 : 3;
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                FloatBuffer values = stack.mallocFloat(size);
+                glGetUniformfv(shaderProgram, location, values);
+                float[] result = new float[size];
+                values.get(result);
+                System.out.printf("[GLOBE-UNIFORM] %s location=%d value=%s%n",
+                    name, location, java.util.Arrays.toString(result));
+            }
+        }
     }
 
     public void cleanup() {

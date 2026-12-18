@@ -1,6 +1,7 @@
 package com.climasim.ui.panels;
 
 import com.climasim.state.StateManager;
+import com.climasim.ui.UIManager;
 import imgui.ImGui;
 import imgui.type.ImBoolean;
 
@@ -32,10 +33,7 @@ public class CelestialObjectsPanel {
         moonPhase += deltaTime * 0.1f;
         if (moonPhase > 360.0f) moonPhase = 0.0f;
         
-        ImGui.setNextWindowPos(ImGui.getMainViewport().getWorkSizeX() - 320, 
-                               ImGui.getMainViewport().getWorkSizeY() - 280);
-        ImGui.setNextWindowSize(300, 250);
-        ImGui.setNextWindowBgAlpha(0.85f);
+        UIManager.applyPanelBounds(UIManager.getInstance().getUILayoutManager().get().rightContent);
         
         if (ImGui.begin("Celestial Objects", imgui.flag.ImGuiWindowFlags.NoResize)) {
             

@@ -156,12 +156,11 @@ public class SkyboxRenderer {
 
         for (int r = 0; r <= rings; r++) {
             for (int s = 0; s <= sectors; s++) {
-                double phi = java.lang.Math.PI * r / rings;
-                double theta = 2.0 * java.lang.Math.PI * s / sectors;
-
-                float x = (float) (java.lang.Math.sin(phi) * java.lang.Math.cos(theta));
-                float y = (float) java.lang.Math.cos(phi);
-                float z = (float) (java.lang.Math.sin(phi) * java.lang.Math.sin(theta));
+                org.joml.Vector3f spherePosition = com.climasim.globe.GeoMath.meshVertexPosition(
+                    r, s, rings, sectors, 1.0f);
+                float x = spherePosition.x;
+                float y = spherePosition.y;
+                float z = spherePosition.z;
 
                 // Position
                 vertices.put(x * RADIUS).put(y * RADIUS).put(z * RADIUS);

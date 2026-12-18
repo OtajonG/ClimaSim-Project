@@ -29,7 +29,8 @@ public class PolarIceCameraController {
         
         targetDistance = POLE_VIEW_DISTANCE;
         targetYaw = 0.0f;
-        targetPitch = -89.0f;
+        // Camera orbit pitch is positive above the equator (+Y), negative below (-Y).
+        targetPitch = 90.0f;
         
         isFlying = true;
         flyProgress = 0.0f;
@@ -47,7 +48,7 @@ public class PolarIceCameraController {
         
         targetDistance = POLE_VIEW_DISTANCE;
         targetYaw = 0.0f;
-        targetPitch = +89.0f;
+        targetPitch = -90.0f;
         
         isFlying = true;
         flyProgress = 0.0f;
@@ -60,15 +61,7 @@ public class PolarIceCameraController {
     public void update(float deltaTime) {
         if (!isFlying) return;  // Don't do ANYTHING if not flying
         
-        flyProgress += deltaTime / FLY_DURATION;
-        
-        if (flyProgress >= 1.0f) {
-            flyProgress = 1.0f;
-            isFlying = false;  // Stop flying
-            System.out.println(" Arrived at pole!");
-            return;  // ← EXIT HERE! Don't keep updating camera!
-        }
-        
+        flyProgress = Math.min(1.0f, flyProgress + deltaTime / FLY_DURATION);
         float t = smoothStep(flyProgress);
         
         float distance = lerp(sourceDistance, targetDistance, t);
@@ -79,6 +72,12 @@ public class PolarIceCameraController {
         camera.setDistance(distance);
         camera.setYaw(yaw);
         camera.setPitch(pitch);
+        camera.updateCameraMatrices();
+
+        if (flyProgress >= 1.0f) {
+            isFlying = false;
+            System.out.println(" Arrived at pole!");
+        }
     }
     
     public boolean isFlying() {

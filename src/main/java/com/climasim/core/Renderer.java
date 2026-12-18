@@ -28,6 +28,10 @@ public class Renderer {
      * Render the 3D globe
      */
     public void renderGlobe(Globe globe, Camera camera, float brightness) {
+        renderGlobe(globe, camera, brightness, globe.getModelMatrix());
+    }
+
+    public void renderGlobe(Globe globe, Camera camera, float brightness, Matrix4f modelSnapshot) {
         // Enable depth testing for 3D rendering
         glEnable(GL_DEPTH_TEST);
         glDepthMask(true);   // ← CRITICAL: ensure depth buffer is writable
@@ -38,7 +42,7 @@ public class Renderer {
         Matrix4f projectionMatrix = camera.getProjectionMatrix();
 
         // Render the globe
-        globe.render(viewMatrix, projectionMatrix, brightness);
+        globe.render(viewMatrix, projectionMatrix, brightness, modelSnapshot);
     }
 
     /**

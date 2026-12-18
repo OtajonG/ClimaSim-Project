@@ -8,9 +8,12 @@ import java.util.*;
  * Source: Global Mean Sea Level from satellite altimetry
  */
 public class SeaLevelData {
+
+    public record MonthlyObservation(double decimalYear, double millimeters) {}
     
     // Year → Sea level change in mm (relative to 1993 baseline)
     private final Map<Integer, Double> seaLevelByYear;
+    private final List<MonthlyObservation> monthlyObservations = new ArrayList<>();
     
     private static final String SEA_LEVEL_PATH = "/data/climate/sealevel/sea_level_data.txt";
     
@@ -29,7 +32,7 @@ public class SeaLevelData {
             
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(is))) {
                 String line;
-                boolean dataStarted = false;
+                Map<Integer, List<Double>> valuesByYear = new TreeMap<>();
                 
                 while ((line = reader.readLine()) != null) {
                     line = line.trim();
@@ -48,14 +51,17 @@ public class SeaLevelData {
                             int year = (int) yearFraction;
                             double gmslMm = gmslCm * 10.0; // cm → mm
                             
-                            // Store annual average (update with latest value for that year)
-                            seaLevelByYear.put(year, gmslMm);
+                            // Preserve each satellite observation and derive a true calendar-year mean.
+                            monthlyObservations.add(new MonthlyObservation(yearFraction, gmslMm));
+                            valuesByYear.computeIfAbsent(year, ignored -> new ArrayList<>()).add(gmslMm);
                             
                         } catch (NumberFormatException e) {
                             // Skip malformed lines
                         }
                     }
                 }
+                valuesByYear.forEach((year, values) -> seaLevelByYear.put(year,
+                    values.stream().mapToDouble(Double::doubleValue).average().orElse(0.0)));
             }
             
             System.out.println("    Loaded sea level data: " + seaLevelByYear.size() + 
@@ -64,6 +70,10 @@ public class SeaLevelData {
         } catch (IOException e) {
             System.err.println("     Error loading sea level data: " + e.getMessage());
         }
+    }
+
+    public List<MonthlyObservation> getMonthlyObservations() {
+        return Collections.unmodifiableList(monthlyObservations);
     }
     
     /**

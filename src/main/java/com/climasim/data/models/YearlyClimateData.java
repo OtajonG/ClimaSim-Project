@@ -25,6 +25,7 @@ public class YearlyClimateData {
     private float arcticIceExtent; // DataManager sets this
     private float oceanPH; // DataManager sets this
     private float globalForestCover; // DataManager sets this
+    private boolean globalForestCoverAvailable;
     private int extremeWeatherEvents; // DataManager sets this
 
     // Regional data that DataManager sets
@@ -140,6 +141,15 @@ public class YearlyClimateData {
 
     public void setGlobalForestCover(float globalForestCover) {
         this.globalForestCover = globalForestCover;
+    }
+
+    public boolean isGlobalForestCoverAvailable() {
+        return globalForestCoverAvailable;
+    }
+
+    public void setGlobalForestCoverAvailable(boolean available) {
+        this.globalForestCoverAvailable = available && Float.isFinite(globalForestCover)
+            && globalForestCover >= 0.0f;
     }
 
     public int getExtremeWeatherEvents() {

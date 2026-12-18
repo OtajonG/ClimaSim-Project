@@ -1,0 +1,3 @@
+# Bundled SSP scenario inputs
+
+The three CSV files use the schema `year,temperature_anomaly,arctic_ice_extent,co2_concentration` and cover 2015-2100. They are copied from `ml_models/cmip6_data/`. The repository's `cmip6_loader.py` can synthesize these paths when source data is absent, so these checked-in files must be treated as formula-generated scenario placeholders, not validated CMIP6 model ensemble output. The Java forecast labels these pathway values as `Formula Fallback` for that reason.

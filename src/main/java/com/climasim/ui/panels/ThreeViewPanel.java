@@ -6,6 +6,9 @@ import com.climasim.visualization.ClimateParticleVisualizer;
 import com.climasim.visualization.ClimateParticleVisualizer.DataParticle;
 import com.climasim.globe.Globe;
 import com.climasim.core.Camera;
+import com.climasim.ui.UIManager;
+import com.climasim.ui.UILayoutManager;
+import com.climasim.ui.ClimateIssueOption;
 
 import imgui.ImGui;
 import imgui.flag.ImGuiCol;
@@ -13,6 +16,7 @@ import imgui.flag.ImGuiWindowFlags;
 import imgui.type.ImInt;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -68,6 +72,7 @@ public class ThreeViewPanel {
 
     /** Called by UIManager when a particle layer activates */
     public void onLayerActivated(String layerName) {
+        if (globe != null) globe.setRotationPaused(false);
         this.activeLayerName      = layerName;
         this.panelVisible         = true;
         this.selectedLocationName = null;
@@ -84,6 +89,7 @@ public class ThreeViewPanel {
 
     /** Called by UIManager when the Climate Issue panel closes */
     public void onLayerDeactivated() {
+        if (globe != null) globe.setRotationPaused(false);
         this.activeLayerName  = null;
         this.panelVisible     = false;
         this.selectedLocationName = null;
@@ -99,6 +105,7 @@ public class ThreeViewPanel {
 
     public void selectLocation(DataParticle p) {
         if (p == null) return;
+        if (insightPanel != null) insightPanel.clearPinnedParticle();
         panelVisible = true;
         viewMode = ViewMode.LOCAL;
         locationManager.setViewMode(ViewMode.LOCAL);
@@ -107,6 +114,7 @@ public class ThreeViewPanel {
             visualizer.setActiveLocation(p.location);
         }
         selectedLocationName = p.location;
+        if (globe != null) globe.setRotationPaused(true);
 
         // Always retarget, even mid-flight — Camera.flyToLocation() re-tweens cleanly
         // from wherever the camera currently is (confirmed: it captures live
@@ -115,7 +123,7 @@ public class ThreeViewPanel {
         // landed during a prior flight, while the label/particle data switched
         // instantly — that gap is the source of the city/earth mismatch.
         pendingFormationStart = true;
-        flyCamera(p.lat, p.lon, 2.2f, 35.0f);
+        flyCamera(p.lat, p.lon, 2.2f);
 
         System.out.println("ThreeViewPanel → LOCAL: " + p.location);
     }
@@ -124,6 +132,10 @@ public class ThreeViewPanel {
     // RENDER — called every frame from UIManager
     // =========================================================================
     public void render(float deltaTime) {
+        render(deltaTime, UIManager.getInstance().getUILayoutManager().get().rightContent);
+    }
+
+    public void render(float deltaTime, UILayoutManager.Rect bounds) {
         if (!panelVisible || visualizer == null) return;
         if (cameraIsFlying && camera != null && !camera.isFlyingToLocation()) {
             cameraIsFlying = false;
@@ -135,11 +147,7 @@ public class ThreeViewPanel {
         // Rebuild location list from live particle data every frame
         rebuildLocationList();
 
-        float vpW = ImGui.getMainViewport().getWorkSizeX();
-
-        ImGui.setNextWindowPos(vpW - 320, 80);
-        ImGui.setNextWindowSize(310, 520);
-        ImGui.setNextWindowBgAlpha(0.93f);
+        UIManager.applyPanelBounds(bounds);
 
         if (!ImGui.begin("Climate Explorer", ImGuiWindowFlags.NoResize)) {
             ImGui.end();
@@ -148,17 +156,32 @@ public class ThreeViewPanel {
 
         // Layer label
         if (activeLayerName != null) {
-            ImGui.textColored(0.4f, 0.9f, 1.0f, 1f,
-                "Layer: " + formatLayerName(activeLayerName));
+            ClimateIssueOption activeOption = ClimateIssueOption.forLayer(activeLayerName);
+            if (activeOption == null) activeOption = ClimateIssueOption.forPanel(activeLayerName);
+            String layerLabel = activeOption == null ? formatLayerName(activeLayerName) : activeOption.label();
+            ImGui.textColored(0.4f, 0.9f, 1.0f, 1f, "Layer:");
+            ImGui.sameLine();
+            if (ImGui.beginCombo("##activeClimateLayer", layerLabel)) {
+                for (ClimateIssueOption option : ClimateIssueOption.all()) {
+                    boolean selected = option == activeOption;
+                    if (ImGui.selectable(option.label(), selected)) {
+                        UIManager.getInstance().activateClimateIssue(
+                            option.panelName(), option.particleLayer(), visualizer.getSelectedParticle());
+                    }
+                }
+                ImGui.endCombo();
+            }
             ImGui.separator();
         }
 
         // ── View mode buttons ─────────────────────────────────────────────────
-        renderModeButton("Global",      ViewMode.GLOBAL);
+        float modeButtonWidth = UILayoutManager.buttonWidth(ImGui.getContentRegionAvailX(), 3,
+            ImGui.getStyle().getItemSpacingX());
+        renderModeButton("Global",      ViewMode.GLOBAL, modeButtonWidth);
         ImGui.sameLine();
-        renderModeButton("Continental", ViewMode.CONTINENTAL);
+        renderModeButton("Continental", ViewMode.CONTINENTAL, modeButtonWidth);
         ImGui.sameLine();
-        renderModeButton("Local",       ViewMode.LOCAL);
+        renderModeButton("Local",       ViewMode.LOCAL, modeButtonWidth);
         ImGui.spacing();
         ImGui.separator();
 
@@ -171,7 +194,20 @@ public class ThreeViewPanel {
 
         ImGui.end();
 
-        insightPanel.render(vpW - 320, 80, 310, 520);
+    }
+
+    public void renderLocationInsight(UILayoutManager.Rect bounds) {
+        if (insightPanel != null && visualizer != null
+                && (visualizer.getSelectedParticle() != null || insightPanel.hasPinnedParticle()))
+            insightPanel.render(bounds.x, bounds.y, bounds.width, bounds.height);
+    }
+
+    public void pinLocationProfile(DataParticle particle) {
+        if (insightPanel != null) insightPanel.pinParticle(particle);
+    }
+
+    public boolean hasPinnedLocationProfile() {
+        return insightPanel != null && insightPanel.hasPinnedParticle();
     }
 
     // =========================================================================
@@ -187,7 +223,7 @@ public class ThreeViewPanel {
             return;
         }
 
-        ImGui.beginChild("global_locs", 290, 280, true);
+        ImGui.beginChild("global_locs", 0, Math.max(120.0f, ImGui.getContentRegionAvailY() - 42.0f), true);
         for (String name : locationNames) {
             DataParticle p = locationMap.get(name);
             if (p == null) continue;
@@ -200,18 +236,18 @@ public class ThreeViewPanel {
             }
             ImGui.text(name);
             ImGui.popStyleColor();
-            ImGui.sameLine(180);
-            ImGui.textDisabled(p.value);
+            ImGui.textDisabled("  " + p.value);
         }
         ImGui.endChild();
 
         ImGui.spacing();
-        if (ImGui.button("Reset Camera View", 290, 28)) {
+        if (ImGui.button("Reset Camera View", ImGui.getContentRegionAvailX(), 28)) {
             if (visualizer != null) {
                 visualizer.clearSelection();
                 visualizer.endFormation();
             }
-            flyCamera(0, 0, 8.0f, 0.0f);
+            selectedLocationName = null;
+            flyGlobeCenter(8.0f);
         }
     }
 
@@ -220,7 +256,7 @@ public class ThreeViewPanel {
     // =========================================================================
     private void renderContinentalMode() {
         ImGui.text("Select continent:");
-        ImGui.setNextItemWidth(290);
+        ImGui.setNextItemWidth(ImGui.getContentRegionAvailX());
 
         if (ImGui.beginCombo("##cont", ALL_CONTINENTS[selectedContinentIndex])) {
             for (int i = 0; i < ALL_CONTINENTS.length; i++) {
@@ -245,7 +281,7 @@ public class ThreeViewPanel {
         ImGui.text("Data locations in " + activeCont + ": " + locsInCont.size());
         ImGui.spacing();
 
-        ImGui.beginChild("cont_locs", 290, 220, true);
+        ImGui.beginChild("cont_locs", 0, Math.max(100.0f, ImGui.getContentRegionAvailY() - 42.0f), true);
         if (locsInCont.isEmpty()) {
             ImGui.textColored(0.6f, 0.6f, 0.6f, 1f,
                 "No data for this continent");
@@ -258,14 +294,13 @@ public class ThreeViewPanel {
                 pushSeverityColor(p.severity);
                 ImGui.text(name);
                 ImGui.popStyleColor();
-                ImGui.sameLine(180);
-                ImGui.textDisabled(p.value);
+                ImGui.textDisabled("  " + p.value);
             }
         }
         ImGui.endChild();
 
         ImGui.spacing();
-        if (ImGui.button("Fly to " + activeCont, 290, 28)) {
+        if (ImGui.button("Fly to " + activeCont, ImGui.getContentRegionAvailX(), 28)) {
             pendingFormationStart = true;
             flyToContinent(activeCont);
         }
@@ -297,7 +332,7 @@ public class ThreeViewPanel {
         }
  
         ImGui.text("Data locations (" + locationNames.size() + "):");
-        ImGui.beginChild("local_list", 290, 180, true);
+        ImGui.beginChild("local_list", 0, Math.max(100.0f, ImGui.getContentRegionAvailY() * 0.52f), true);
  
         for (int i = 0; i < locationNames.size(); i++) {
             String       name = locationNames.get(i);
@@ -309,17 +344,13 @@ public class ThreeViewPanel {
             if (ImGui.selectable(name, isSel)) {
                 if (!name.equals(selectedLocationName)) {
                     selectedLocationName = name;
-                    if (visualizer != null)
+                    if (visualizer != null) {
                         visualizer.setActiveLocation(name);
                         visualizer.selectParticle(p);
+                    }
                     if (p != null) {
-                        // ── FIX 3: Smart angled close-up camera ──────────────
-                        // distance=2.2 puts us close enough to see city detail.
-                        // angle=35° tilts the camera so we look down from the side
-                        // — the user sees the city marker, surrounding terrain,
-                        // and particles all in one view.
                         pendingFormationStart = true;
-                        flyCamera(p.lat, p.lon, 2.2f, 35.0f);
+                        flyCamera(p.lat, p.lon, 2.2f);
                     }
                 }
             }
@@ -327,8 +358,7 @@ public class ThreeViewPanel {
             ImGui.popStyleColor();
  
             if (p != null) {
-                ImGui.sameLine(180);
-                ImGui.textDisabled(p.value);
+                ImGui.textDisabled("  " + p.value);
             }
         }
         ImGui.endChild();
@@ -353,7 +383,7 @@ public class ThreeViewPanel {
  
                 // Severity bar
                 pushSeverityBarColor(p.severity);
-                ImGui.progressBar(p.severity, 290, 10);
+                ImGui.progressBar(p.severity, ImGui.getContentRegionAvailX(), 10);
                 ImGui.popStyleColor();
  
                 ImGui.spacing();
@@ -365,20 +395,19 @@ public class ThreeViewPanel {
                 }
                 ImGui.spacing();
  
-                // Three camera presets the user can switch between
-                if (ImGui.button("Close View", 93, 26)) {
-                    // Very close, steep angle — see the particles right above city
-                    flyCamera(p.lat, p.lon, 1.6f, 20.0f);
+                // Camera radius presets from close detail to regional context
+                float actionWidth = UILayoutManager.buttonWidth(ImGui.getContentRegionAvailX(), 3,
+                    ImGui.getStyle().getItemSpacingX());
+                if (ImGui.button("Close View", actionWidth, 26)) {
+                    flyCamera(p.lat, p.lon, 1.6f);
                 }
                 ImGui.sameLine();
-                if (ImGui.button("Angled", 93, 26)) {
-                    // Default: good balance of context and detail
-                    flyCamera(p.lat, p.lon, 2.2f, 35.0f);
+                if (ImGui.button("Default", actionWidth, 26)) {
+                    flyCamera(p.lat, p.lon, 2.2f);
                 }
                 ImGui.sameLine();
-                if (ImGui.button("Pull Back", 93, 26)) {
-                    // Show surrounding region
-                    flyCamera(p.lat, p.lon, 4.0f, 45.0f);
+                if (ImGui.button("Pull Back", actionWidth, 26)) {
+                    flyCamera(p.lat, p.lon, 4.0f);
                 }
             }
         } else {
@@ -408,7 +437,7 @@ public class ThreeViewPanel {
 
         // Severity bar
         pushSeverityBarColor(p.severity);
-        ImGui.progressBar(p.severity, 290, 10);
+        ImGui.progressBar(p.severity, ImGui.getContentRegionAvailX(), 10);
         ImGui.popStyleColor();
 
         ImGui.spacing();
@@ -417,7 +446,7 @@ public class ThreeViewPanel {
         ImGui.spacing();
         // Solutions button — filtered by emissions issue
         ImGui.pushStyleColor(ImGuiCol.Button, 0.1f, 0.6f, 0.3f, 1.0f);
-        if (ImGui.button("View Solutions for " + p.location, 290, 30)) {
+        if (ImGui.button("View Solutions for " + p.location, ImGui.getContentRegionAvailX(), 30)) {
             onViewSolutionsClicked(p);
         }
         ImGui.popStyleColor();
@@ -454,6 +483,9 @@ public class ThreeViewPanel {
     /** Rebuild location map from live particle data */
     private void rebuildLocationList() {
         List<DataParticle> active = visualizer.getAllActiveParticlesUnfiltered();
+        active.sort(Comparator.comparingDouble((DataParticle particle) -> particle.severity)
+            .reversed().thenComparing(particle -> particle.location,
+                String.CASE_INSENSITIVE_ORDER));
 
         locationMap.clear();
         for (DataParticle p : active) {
@@ -467,6 +499,7 @@ public class ThreeViewPanel {
         if (selectedLocationName != null
                 && !locationMap.containsKey(selectedLocationName)) {
             selectedLocationName = null;
+            if (globe != null) globe.setRotationPaused(false);
         }
     }
 
@@ -507,10 +540,10 @@ public class ThreeViewPanel {
         return continentLabel(p.continent);
     }
 
-    private void renderModeButton(String label, ViewMode mode) {
+    private void renderModeButton(String label, ViewMode mode, float width) {
         boolean active = viewMode == mode;
         if (active) ImGui.pushStyleColor(ImGuiCol.Button, 0.2f, 0.5f, 0.8f, 1f);
-        if (ImGui.button(label, 93, 26)) {
+        if (ImGui.button(label, width, 26)) {
             if (mode != viewMode) {
                 locationManager.setViewMode(mode);
                 viewMode = mode;
@@ -523,17 +556,40 @@ public class ThreeViewPanel {
                             visualizer.setActiveContinent(ClimateParticleVisualizer.Continent.ALL);
                             visualizer.endFormation();
                         }
-                        flyCamera(0, 0, 8.0f, 0.0f);
-                        break;
-                    case CONTINENTAL:
-                        if (visualizer != null) {
-                            visualizer.setViewMode(ClimateParticleVisualizer.ViewMode.CONTINENTAL);
-                            visualizer.setActiveContinent(toVisualizerContinent(ALL_CONTINENTS[selectedContinentIndex]));
+                        DataParticle globalTarget = getSelectedLocation();
+                        if (globalTarget != null) {
+                            flyCamera(globalTarget.lat, globalTarget.lon, 8.0f);
+                        } else {
+                            flyGlobeCenter(8.0f);
                         }
                         break;
+                    case CONTINENTAL:
+                        DataParticle continentalTarget = getSelectedLocation();
+                        if (visualizer != null) {
+                            visualizer.setViewMode(ClimateParticleVisualizer.ViewMode.CONTINENTAL);
+                            if (continentalTarget != null) {
+                                selectContinentForLocation(continentalTarget);
+                                visualizer.setActiveContinent(continentalTarget.continent);
+                            } else {
+                                visualizer.setActiveContinent(toVisualizerContinent(ALL_CONTINENTS[selectedContinentIndex]));
+                            }
+                        }
+                        if (continentalTarget != null)
+                            flyCamera(continentalTarget.lat, continentalTarget.lon, 4.5f);
+                        else
+                            flyToContinent(ALL_CONTINENTS[selectedContinentIndex]);
+                        break;
                     case LOCAL:
-                        if (visualizer != null)
+                        if (visualizer != null) {
                             visualizer.setViewMode(ClimateParticleVisualizer.ViewMode.LOCAL);
+                            if (selectedLocationName != null)
+                                visualizer.setActiveLocation(selectedLocationName);
+                        }
+                        DataParticle localTarget = getSelectedLocation();
+                        if (localTarget != null)
+                            flyCamera(localTarget.lat, localTarget.lon, 2.2f);
+                        else if (globe != null)
+                            globe.setRotationPaused(false);
                         break;
                 }
             }
@@ -541,24 +597,51 @@ public class ThreeViewPanel {
         if (active) ImGui.popStyleColor();
     }
 
-    private void flyCamera(float lat, float lon, float dist, float angle) {
+    private DataParticle getSelectedLocation() {
+        return selectedLocationName == null ? null : locationMap.get(selectedLocationName);
+    }
+
+    private void selectContinentForLocation(DataParticle particle) {
+        String selectedContinent = continentLabelForParticle(particle);
+        for (int i = 0; i < ALL_CONTINENTS.length; i++) {
+            if (ALL_CONTINENTS[i].equals(selectedContinent)) {
+                selectedContinentIndex = i;
+                return;
+            }
+        }
+    }
+
+    private void flyCamera(float lat, float lon, float dist) {
+        flyCamera(lat, lon, dist, true);
+    }
+
+    private void flyCamera(float lat, float lon, float dist, boolean pauseGlobeRotation) {
         if (camera == null || globe == null) return;
+        globe.setRotationPaused(pauseGlobeRotation);
         cameraIsFlying = true;
-        camera.flyToLocation(lat, lon, dist, angle, globe.getModelMatrix());
+        camera.flyToLocation(lat, lon, dist, globe.getModelMatrix());
+    }
+
+    private void flyGlobeCenter(float dist) {
+        if (camera == null || globe == null) return;
+        globe.setRotationPaused(false);
+        cameraIsFlying = true;
+        camera.flyToGlobeCenter(dist, globe.getModelMatrix());
     }
 
     private void flyToContinent(String continent) {
         if (visualizer != null) visualizer.clearSelection();
+        selectedLocationName = null;
         switch (continent) {
-            case "North America": flyCamera( 45f, -100f, 4.5f, 25f); break;
-            case "South America": flyCamera(-15f,  -60f, 4.5f, 25f); break;
-            case "Europe":        flyCamera( 50f,   15f, 4.5f, 25f); break;
-            case "Africa":        flyCamera(  5f,   20f, 4.5f, 25f); break;
-            case "Asia":          flyCamera( 40f,   95f, 4.5f, 25f); break;
-            case "Oceania":       flyCamera(-25f,  135f, 4.5f, 25f); break;
-            case "Arctic":        flyCamera( 80f,    0f, 4.5f, 25f); break;
-            case "Antarctic":     flyCamera(-80f,    0f, 4.5f, 25f); break;
-            default:              flyCamera(  0f,    0f, 8.0f,  0f); break;
+            case "North America": flyCamera( 45f, -100f, 4.5f); break;
+            case "South America": flyCamera(-15f,  -60f, 4.5f); break;
+            case "Europe":        flyCamera( 50f,   15f, 4.5f); break;
+            case "Africa":        flyCamera(  5f,   20f, 4.5f); break;
+            case "Asia":          flyCamera( 40f,   95f, 4.5f); break;
+            case "Oceania":       flyCamera(-25f,  135f, 4.5f); break;
+            case "Arctic":        flyCamera( 80f,    0f, 4.5f); break;
+            case "Antarctic":     flyCamera(-80f,    0f, 4.5f); break;
+            default:              flyGlobeCenter(8.0f); break;
         }
     }
 
@@ -577,8 +660,8 @@ public class ThreeViewPanel {
             case "forest":      case "deforestation":   return "Deforestation";
             case "sea_level":                           return "Sea Level Rise";
             case "disasters":   case "extreme_weather": return "Extreme Weather";
-            case "co2":         case "ocean_acid":      return "CO2 Emissions";
-            case "ocean_ph":                            return "Ocean Acidification";
+            case "co2":                                      return "CO2 Emissions";
+            case "ocean_ph":    case "ocean_acid":      return "Ocean pH";
             case "arctic_ice": return "Arctic Ice";
             case "emissions":  return "Country Emissions (CAT)";
             default:           return layer;

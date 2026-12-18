@@ -2,6 +2,7 @@ package com.climasim.ui.panels;
 
 import com.climasim.state.StateManager;
 import com.climasim.state.AppState; // FIX: Add proper import
+import com.climasim.ui.UIManager;
 import imgui.ImGui;
 import imgui.flag.ImGuiWindowFlags;
 import imgui.flag.ImGuiCol;
@@ -19,16 +20,14 @@ public class SettingsPanel {
     private boolean enableAnimations = true;
     private boolean showTooltips = true;
     private ImFloat uiScale = new ImFloat(1.0f);
+    private boolean settingsSaved;
 
     public SettingsPanel(StateManager stateManager) {
         this.stateManager = stateManager;
     }
 
     public void render() {
-        // Settings window
-        ImGui.setNextWindowPos(ImGui.getMainViewport().getWorkSizeX() * 0.5f - 300,
-                ImGui.getMainViewport().getWorkSizeY() * 0.5f - 250);
-        ImGui.setNextWindowSize(600, 500);
+        UIManager.applyPanelBounds(UIManager.getInstance().getUILayoutManager().get().rightContent);
 
         if (ImGui.begin("ClimaSim Settings", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove)) {
             ImGui.text(" Application Settings");
@@ -62,7 +61,7 @@ public class SettingsPanel {
 
                 ImGui.checkbox("Show Tooltips", showTooltips);
 
-                if (ImGui.button("Reset to Default", 150, 30)) {
+                if (ImGui.button("Reset to Default", ImGui.getContentRegionAvailX(), 30)) {
                     globeQuality.set(1.0f);
                     showFPS = true;
                     enableAnimations = true;
@@ -81,11 +80,13 @@ public class SettingsPanel {
                 ImGui.text("• IPCC Reports");
                 ImGui.text("• Satellite Observations");
 
-                if (ImGui.button("Update Data", 120, 30)) {
+                float dataButtonWidth = UIManager.getInstance().getUILayoutManager().buttonWidth(
+                    ImGui.getContentRegionAvailX(), 2, ImGui.getStyle().getItemSpacingX());
+                if (ImGui.button("Update Data", dataButtonWidth, 30)) {
                     // Trigger data update
                 }
                 ImGui.sameLine();
-                if (ImGui.button("Clear Cache", 120, 30)) {
+                if (ImGui.button("Clear Cache", dataButtonWidth, 30)) {
                     // Clear data cache
                 }
 
@@ -105,7 +106,7 @@ public class SettingsPanel {
                 ImGui.spacing();
                 ImGui.text("© 2024 ClimaSim Project");
 
-                if (ImGui.button("View on GitHub", 150, 30)) {
+                if (ImGui.button("View on GitHub", ImGui.getContentRegionAvailX(), 30)) {
                     // Open GitHub link
                 }
             }
@@ -115,26 +116,21 @@ public class SettingsPanel {
             ImGui.spacing();
 
             // Navigation buttons
-            if (ImGui.button(" Save Settings", 150, 35)) {
+            float footerWidth = UIManager.getInstance().getUILayoutManager().buttonWidth(
+                ImGui.getContentRegionAvailX(), 2, ImGui.getStyle().getItemSpacingX());
+            if (ImGui.button("Save Settings", footerWidth, 35)) {
                 // Save settings to file
-                ImGui.openPopup("Settings Saved");
+                settingsSaved = true;
             }
 
             ImGui.sameLine();
 
             // FIX: Use correct state enum
-            if (ImGui.button("← Back to Main", 150, 35)) {
+            if (ImGui.button("Back to Main", footerWidth, 35)) {
                 stateManager.setState(AppState.MAIN_VIEW);
             }
 
-            // Save confirmation popup
-            if (ImGui.beginPopupModal("Settings Saved", ImGuiWindowFlags.AlwaysAutoResize)) {
-                ImGui.text(" Settings saved successfully!");
-                if (ImGui.button("OK", 120, 30)) {
-                    ImGui.closeCurrentPopup();
-                }
-                ImGui.endPopup();
-            }
+            if (settingsSaved) ImGui.textColored(0.45f, 0.9f, 0.45f, 1.0f, "Settings saved.");
         }
         ImGui.end();
     }

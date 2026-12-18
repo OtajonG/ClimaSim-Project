@@ -10,6 +10,8 @@ import imgui.flag.ImGuiCol;
 import imgui.flag.ImGuiStyleVar;
 import imgui.type.ImInt;
 import java.util.List;
+import com.climasim.ui.UIManager;
+import com.climasim.ui.UILayoutManager;
 
 /**
  * Issue deep dive panel - Shows sub-issues using actual data from DataManager
@@ -25,11 +27,13 @@ public class IssueDeepDivePanel {
 
     public void render() {
         ClimateIssue selectedIssue = stateManager.getSelectedIssue();
+        UILayoutManager.Rect dock = UIManager.getInstance().getUILayoutManager().get().rightContent;
         if (selectedIssue == null) {
             // Debug: Show why no issue is selected
-            ImGui.setNextWindowPos(10, 10);
-            ImGui.setNextWindowSize(500, 120);
+            UIManager.applyPanelBounds(dock);
             if (ImGui.begin("Debug - No Issue Selected", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove)) {
+                if (ImGui.button("[X] Close", ImGui.getContentRegionAvailX(), 26.0f))
+                    UIManager.getInstance().closeSecondaryPanel();
                 ImGui.text("No climate issue selected");
                 ImGui.text("Current state: " + stateManager.getCurrentState());
                 ImGui.text("Has issue: " + stateManager.hasIssueSelected());
@@ -42,8 +46,16 @@ public class IssueDeepDivePanel {
         }
 
         // Header
-        ImGui.setNextWindowPos(10, 10);
-        ImGui.setNextWindowSize(500, 120);
+        float summaryHeight = Math.min(112.0f, dock.height * 0.22f);
+        float dataHeight = Math.min(150.0f, dock.height * 0.28f);
+        float footerHeight = 48.0f;
+        float bodyY = dock.y + summaryHeight + 6.0f;
+        float bodyHeight = Math.max(120.0f,
+            dock.height - summaryHeight - dataHeight - footerHeight - 18.0f);
+        float dataY = bodyY + bodyHeight + 6.0f;
+        float navY = dataY + dataHeight + 6.0f;
+
+        UIManager.applyPanelBounds(new UILayoutManager.Rect(dock.x, dock.y, dock.width, summaryHeight));
 
         if (ImGui.begin("Issue Analysis", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove)) {
             // Use getTitle() instead of getName() - assuming ClimateIssue has this method
@@ -64,8 +76,7 @@ public class IssueDeepDivePanel {
         ImGui.end();
 
         // Sub-issues - Now using actual data from DataManager
-        ImGui.setNextWindowPos(10, 140);
-        ImGui.setNextWindowSize(700, 400); // Made wider to accommodate solution buttons
+        UIManager.applyPanelBounds(new UILayoutManager.Rect(dock.x, bodyY, dock.width, bodyHeight));
 
         if (ImGui.begin("Sub-Issues", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove)) {
             List<SubIssue> subIssues = selectedIssue.getSubIssues();
@@ -78,7 +89,11 @@ public class IssueDeepDivePanel {
 
                     // Sub-issue info button (original functionality)
                     String infoButtonText = " " + subIssue.getName();
-                    if (ImGui.button(infoButtonText, 350, 40)) {
+                    float solutionWidth = Math.min(96.0f,
+                        ImGui.getContentRegionAvailX() * 0.34f);
+                    float issueButtonWidth = Math.max(80.0f,
+                        ImGui.getContentRegionAvailX() - solutionWidth - ImGui.getStyle().getItemSpacingX());
+                    if (ImGui.button(infoButtonText, issueButtonWidth, 40)) {
                         stateManager.selectSubIssue(subIssue);
                     }
 
@@ -97,7 +112,7 @@ public class IssueDeepDivePanel {
                     ImGui.pushStyleColor(ImGuiCol.ButtonHovered, 0.2f, 0.8f, 0.3f, 1.0f);
                     ImGui.pushStyleColor(ImGuiCol.ButtonActive, 0.1f, 0.6f, 0.2f, 1.0f);
 
-                    if (ImGui.button(" Solutions", 150, 40)) {
+                    if (ImGui.button("Solutions", solutionWidth, 40)) {
                         // Create a temporary ClimateIssue from the SubIssue for the solutions panel
                         // You might need to adapt this based on your actual data model structure
                         ClimateIssue issueForSolutions = createIssueFromSubIssue(subIssue, selectedIssue);
@@ -131,7 +146,8 @@ public class IssueDeepDivePanel {
                 ImGui.pushStyleColor(ImGuiCol.ButtonHovered, 0.2f, 0.8f, 0.3f, 1.0f);
                 ImGui.pushStyleColor(ImGuiCol.ButtonActive, 0.1f, 0.6f, 0.2f, 1.0f);
 
-                if (ImGui.button(" View Solutions for " + selectedIssue.getTitle(), 450, 40)) {
+                if (ImGui.button("View Solutions for " + selectedIssue.getTitle(),
+                        ImGui.getContentRegionAvailX(), 40)) {
                     // Selected issue is already set, just navigate to solutions
                     stateManager.setState(AppState.SOLUTIONS_VIEW);
                 }
@@ -154,27 +170,31 @@ public class IssueDeepDivePanel {
         ImGui.end();
 
         // Show related climate data for the selected year
-        renderRelatedData();
+        renderRelatedData(new UILayoutManager.Rect(dock.x, dataY, dock.width, dataHeight));
 
         // Navigation
-        ImGui.setNextWindowPos(10, ImGui.getMainViewport().getWorkSizeY() - 60);
-        ImGui.setNextWindowSize(400, 50); // Made wider to accommodate new button
+        UIManager.applyPanelBounds(new UILayoutManager.Rect(dock.x, navY, dock.width, footerHeight));
 
         if (ImGui.begin("Navigation##deepdive", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize)) {
-            if (ImGui.button("Back to Issues")) {
+            float buttonWidth = UILayoutManager.buttonWidth(ImGui.getContentRegionAvailX(), 4,
+                ImGui.getStyle().getItemSpacingX());
+            if (ImGui.button("Back to Issues", buttonWidth, 28)) {
                 stateManager.setState(AppState.ISSUE_SELECTION);
             }
             ImGui.sameLine();
-            if (ImGui.button(" View All Data")) {
+            if (ImGui.button("View Data", buttonWidth, 28)) {
                 stateManager.setState(AppState.DATA_VISUALIZATION);
             }
             ImGui.sameLine();
             // Add a general solutions button for the main issue
             ImGui.pushStyleColor(ImGuiCol.Button, 0.2f, 0.7f, 0.3f, 1.0f);
-            if (ImGui.button(" Main Solutions")) {
+            if (ImGui.button("Solutions", buttonWidth, 28)) {
                 stateManager.setState(AppState.SOLUTIONS_VIEW);
             }
             ImGui.popStyleColor();
+            ImGui.sameLine();
+            if (ImGui.button("[X] Close", buttonWidth, 28))
+                UIManager.getInstance().closeSecondaryPanel();
         }
         ImGui.end();
     }
@@ -209,15 +229,14 @@ public class IssueDeepDivePanel {
     /**
      * Render related climate data for the selected year and issue
      */
-    private void renderRelatedData() {
+    private void renderRelatedData(UILayoutManager.Rect bounds) {
         int selectedYear = stateManager.getSelectedYear();
         YearlyClimateData yearData = dataManager.getClimateDataForYear(selectedYear);
 
         if (yearData == null)
             return;
 
-        ImGui.setNextWindowPos(720, 10);
-        ImGui.setNextWindowSize(400, 200);
+        UIManager.applyPanelBounds(bounds);
 
         if (ImGui.begin("Climate Data (" + selectedYear + ")", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove)) {
             // Every ClimateIssue in this app is a per-country rating (see
@@ -233,7 +252,11 @@ public class IssueDeepDivePanel {
             ImGui.text(" Temperature Anomaly: +" + String.format("%.2f°C", yearData.getTemperatureAnomaly()));
             ImGui.text(" Ocean pH: " + String.format("%.2f", yearData.getOceanPH()));
             ImGui.text(" Sea Level Change: +" + String.format("%.1fmm", yearData.getSeaLevelChange()));
-            ImGui.text(" Forest Cover: " + String.format("%.1f%%", yearData.getGlobalForestCover()));
+            if (yearData.isGlobalForestCoverAvailable()) {
+                ImGui.text(" Forest Area: " + String.format("%.1f million ha", yearData.getGlobalForestCover()));
+            } else {
+                ImGui.text(" Forest Area: unavailable for this year");
+            }
             ImGui.text(" Arctic Ice: " + String.format("%.1f million km²", yearData.getArcticIceExtent()));
 
             ImGui.separator();

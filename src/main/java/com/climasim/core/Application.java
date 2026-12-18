@@ -5,6 +5,7 @@ import java.nio.IntBuffer;
 import java.util.List;
 import org.lwjgl.glfw.GLFWImage;
 import static org.lwjgl.glfw.GLFW.glfwSetWindowIcon;
+import static org.lwjgl.glfw.GLFW.glfwSetWindowShouldClose;
 
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -30,6 +31,7 @@ import static org.lwjgl.glfw.GLFW.GLFW_KEY_S;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_SPACE;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_UP;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_W;
+import static org.lwjgl.glfw.GLFW.GLFW_MOD_CONTROL;
 import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_OPENGL_CORE_PROFILE;
 import static org.lwjgl.glfw.GLFW.GLFW_OPENGL_PROFILE;
@@ -89,10 +91,9 @@ import com.climasim.globe.Globe;
 import com.climasim.globe.GlobeShader;
 import com.climasim.globe.PointShader;
 import com.climasim.globe.TextureLoader;
-import com.climasim.ml.MLPrediction;
-import com.climasim.ml.MLPredictionClient;
 import com.climasim.narration.NarrationController;
 import com.climasim.state.AppState;
+import com.climasim.state.AppViewMode;
 import com.climasim.state.StateManager;
 import com.climasim.ui.UIManager;
 import com.climasim.ui.panels.PolarIcePanel;
@@ -121,9 +122,7 @@ import imgui.ImGuiIO;
  *  Bug 3  — polarIcePanel is now properly instantiated with real data.
  *  Bug 7  — particleBuffer is a persistent field, allocated once instead of every frame.
  *  Bug 8  — earthRot.y = 0 line removed from syncRendererStates(); no more jarring snap.
- *  Bug 9  — loadMLPredictions() is called only after startMLServer() confirms the server
  *            is ready, not eagerly at startup.
- *  Bug 10 — ML server process is shut down first in cleanup(), before GL resources.
  *
  * DataManager double-init (Bug 5) is fixed in StateManager and DataManager directly.
  * TTS blocking (Bug 6) is fixed in NarrationController (daemon thread wrapper).
@@ -138,6 +137,7 @@ public class Application {
     private Camera   camera;
     private MouseInput mouseInput;
     private Globe    globe;
+    private Matrix4f frameGlobeModel;
     private HeatMap  heatMap;
     private TemperatureVisualizationPanel temperaturePanel;
     private SkyboxRenderer    skyboxRenderer;
@@ -161,7 +161,6 @@ public class Application {
     private TemperatureCloudRenderer cloudRenderer;
     private PolarIceCameraController polarIceCamera;
     private NarrationController  narratorController;
-    private MLPredictionClient   mlClient;
     private ThreeViewPanel       threeViewPanel;
 
     // Timing
@@ -176,6 +175,10 @@ public class Application {
     private int     lastGlobeYear     = -1;
     private int     lastHeatMapYear   = -1;
     private int     lastParticleYear  = -1;
+    private long    lastGlobeForecastRevision = -1;
+    private long    lastHeatMapForecastRevision = -1;
+    private long    lastParticleForecastRevision = -1;
+    private long    lastPolarForecastRevision = -1;
     private int     fbWidth  = 0;
     private int     fbHeight = 0;
 
@@ -199,6 +202,22 @@ public class Application {
 
     public PolarIcePanel    getPolarIcePanel()    { return polarIcePanel; }
     public PolarIceRenderer getPolarIceRenderer() { return polarIceRenderer; }
+
+    private void activatePolarPole(boolean north) {
+        if (polarIceCamera == null) polarIceCamera = new PolarIceCameraController(camera);
+        int year = StateManager.getInstance().getSelectedYear();
+        globe.setEarthRotationSpeed(0.0f);
+        globe.setRotation(new Vector3f(0, 0, 0));
+        polarIceRenderer.setVisiblePoles(north, !north);
+        polarIceRenderer.setYear(year);
+        polarIceRenderer.setEnabled(true);
+        UIManager.getInstance().showPanel("polarIce");
+        UIManager.getInstance().syncPolarPoleSelection(north);
+        if (north) polarIceCamera.flyToNorthPole();
+        else polarIceCamera.flyToSouthPole();
+        StateManager.getInstance().setPolarIceActive(true);
+        if (narratorController != null) narratorController.onPolarIceActivated(north, year);
+    }
 
     public Application(String title, int width, int height) {
         this.title  = title;
@@ -253,6 +272,11 @@ public class Application {
             if (key >= 0 && key < keysDown.length)
                 keysDown[key] = (action == GLFW_PRESS || action == GLFW_REPEAT);
 
+            if (action == GLFW_PRESS && key == GLFW_KEY_Q && (mods & GLFW_MOD_CONTROL) != 0) {
+                glfwSetWindowShouldClose(window, true);
+                return;
+            }
+
             // F — toggle camera mode
             if (action == GLFW_PRESS && key == GLFW_KEY_F)
                 camera.toggleMode();
@@ -260,6 +284,7 @@ public class Application {
             // ── B — start black hole journey ───────────────────────────────
             // Bug 1 fix: narratorController call moved INSIDE this block.
             if (action == GLFW_PRESS && key == GLFW_KEY_B) {
+                UIManager.getInstance().setActiveViewMode(com.climasim.state.AppViewMode.BLACK_HOLE);
                 camera.startBlackHoleJourney();
                 blackHoleRenderer.setEnabled(true);
                 StateManager.getInstance().enableBlackHole(true);
@@ -269,6 +294,9 @@ public class Application {
 
             // ── R — return to Earth ────────────────────────────────────────
             if (action == GLFW_PRESS && key == GLFW_KEY_R) {
+                boolean leavingBlackHole = StateManager.getInstance().getActiveViewMode()
+                    == com.climasim.state.AppViewMode.BLACK_HOLE;
+                if (leavingBlackHole) UIManager.getInstance().returnToGlobe();
                 camera.returnToEarth();
                 blackHoleRenderer.setEnabled(false);
                 StateManager.getInstance().enableBlackHole(false);
@@ -283,6 +311,7 @@ public class Application {
                 }
                 boolean showing = polarIceRenderer.isEnabled() && polarIceRenderer.isShowingNorth();
                 if (!showing) {
+                    UIManager.getInstance().setActiveViewMode(com.climasim.state.AppViewMode.POLAR_ICE);
                     int year = StateManager.getInstance().getSelectedYear();
                     System.out.println("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
                     System.out.println(" N KEY PRESSED - Activating NORTH POLE");
@@ -296,6 +325,7 @@ public class Application {
                     polarIceRenderer.setEnabled(true);
                     UIManager.getInstance().showPanel("polarIce");
                     if (polarIcePanel != null) polarIcePanel.setActivePole(true);
+                    UIManager.getInstance().syncPolarPoleSelection(true);
                     polarIceCamera.flyToNorthPole();
                     globe.setEarthRotationSpeed(0.0f);
                     globe.setRotation(new Vector3f(0, 0, 0));
@@ -320,6 +350,7 @@ public class Application {
                 }
                 boolean showing = polarIceRenderer.isEnabled() && polarIceRenderer.isShowingSouth();
                 if (!showing) {
+                    UIManager.getInstance().setActiveViewMode(com.climasim.state.AppViewMode.POLAR_ICE);
                     int year = StateManager.getInstance().getSelectedYear();
                     System.out.println("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
                     System.out.println(" M KEY PRESSED - Activating SOUTH POLE");
@@ -333,6 +364,7 @@ public class Application {
                     polarIceRenderer.setEnabled(true);
                     UIManager.getInstance().showPanel("polarIce");
                     if (polarIcePanel != null) polarIcePanel.setActivePole(false);
+                    UIManager.getInstance().syncPolarPoleSelection(false);
                     polarIceCamera.flyToSouthPole();
                     globe.setEarthRotationSpeed(0.0f);
                     StateManager.getInstance().setPolarIceActive(true);
@@ -375,17 +407,11 @@ public class Application {
         camera   = new Camera();
         UIManager.getInstance().setCamera(camera);
 
-        mlClient = new MLPredictionClient();
-        if (mlClient.isServerAvailable())
-            System.out.println(" ML Predictions enabled!");
-        else
-            System.out.println(" ML Predictions unavailable - server not running");
-
-        ClimateModel.getInstance(mlClient);
         camera.setPosition(0.0f, 0.0f, 25.0f);
 
         StateManager.getInstance().initialize();
         DataManager.getInstance().initialize();
+        ClimateModel.getInstance();
 
         globe = new Globe();
         com.climasim.debug.TextureAlignmentProbe.run();
@@ -420,10 +446,15 @@ public class Application {
         cloudRenderer.setHeatMap(heatMap);
 
         UIManager.getInstance().initialize(window);
-        UIManager.getInstance().setIssueNarrationCallback((dataType, year) -> {
+        UIManager.getInstance().setExitCallback(() -> glfwSetWindowShouldClose(window, true));
+        UIManager.getInstance().setSatelliteRenderer(satelliteRenderer);
+        UIManager.getInstance().setIssueNarrationCallback(request -> {
             if (narratorController != null)
-                narratorController.onClimateIssueNarrate(dataType, year, "");
+                narratorController.onClimateIssueNarrate(request.issueKey(), request.year(),
+                    request.selectedLocation(), request.fallbackText());
         });
+        UIManager.getInstance().setIssueNarrationPlayingCallback((issue, year) ->
+            narratorController != null && narratorController.isPlayingIssue(issue, year));
 
         UIManager.getInstance().setParticleLayerCallback((layer, enable) -> {
             if (particleVisualizer == null) return;
@@ -455,11 +486,16 @@ public class Application {
         UIManager.getInstance().setPlanetViewDependencies(camera, celestialRenderer);
         UIManager.getInstance().setPlanetViewBlackHoleCallback(
             active -> {
-                camera.startBlackHoleJourney();
+                if (active) {
+                    UIManager.getInstance().setActiveViewMode(AppViewMode.BLACK_HOLE);
+                    camera.startBlackHoleJourney();
+                }
                 blackHoleRenderer.setEnabled(active);
                 StateManager.getInstance().enableBlackHole(active);
                 if (!active) {
-                    camera.returnToEarth();
+                    if (UIManager.getInstance().getActiveViewMode() == AppViewMode.BLACK_HOLE)
+                        UIManager.getInstance().returnToGlobe();
+                    else camera.returnToEarth();
                     blackHoleRenderer.setEnabled(false);
                 }
             }
@@ -475,8 +511,6 @@ public class Application {
         );
         DataManager.getInstance().setPolarIceData(polarIceData);   // single instance, shared everywhere
 
-        // Bug 9 fix: loadMLPredictions() NOT called here.
-        // It will be called by startMLServer() after the server confirms ready.
         narratorController = new NarrationController(polarIceData);
 
         polarIceRenderer = new PolarIceRenderer(pointShader, polarIceData);
@@ -485,17 +519,11 @@ public class Application {
 
         polarIcePanel = new PolarIcePanel(polarIceData, StateManager.getInstance(), narratorController);
 
+        polarIceCamera = new PolarIceCameraController(camera);   // ← the ONLY thing that was left after the duplicate block
         UIManager.getInstance().wirePolarIceToTimeline(polarIceRenderer, polarIceData);
-        UIManager.getInstance().setTimelineMLCallback(() -> {
-            if (mlClient == null || !mlClient.isServerAvailable()) {
-                Thread t = new Thread(this::startMLServer, "ml-server-startup");
-                t.setDaemon(true);
-                t.start();
-            }
-        });
         UIManager.getInstance().setPolarIceCameraForTimeline(polarIceCamera);
         UIManager.getInstance().setGlobeForTimeline(globe);
-        polarIceCamera = new PolarIceCameraController(camera);   // ← the ONLY thing that was left after the duplicate block
+        UIManager.getInstance().setPolarPoleSelectionCallback(this::activatePolarPole);
 
         // Register the properly initialised panel (Bug 3: overwrites the null UIManager created)
         UIManager.getInstance().registerPanel("polarIce", polarIcePanel);
@@ -513,84 +541,6 @@ public class Application {
         System.out.println(" Application initialized!");
     }
 
-    // =========================================================================
-    // ML SERVER
-    // =========================================================================
-    private Process mlServerProcess = null;
-
-    private void startMLServer() {
-        System.out.println(" === STARTING ML SERVER ===");
-        try {
-            java.net.http.HttpClient testClient = java.net.http.HttpClient.newBuilder()
-                .connectTimeout(java.time.Duration.ofSeconds(2))
-                .build();
-            java.net.http.HttpRequest testReq = java.net.http.HttpRequest.newBuilder()
-                .uri(java.net.URI.create("http://localhost:5000/health"))
-                .GET().build();
-
-            try {
-                var response = testClient.send(testReq, java.net.http.HttpResponse.BodyHandlers.ofString());
-                System.out.println(" ML Server already running (status: " + response.statusCode() + ")");
-                // Bug 9 fix: call loadMLPredictions here if server was already up
-                loadMLPredictions();
-                return;
-            } catch (java.net.ConnectException e) {
-                System.out.println(" ML Server not running, will start it...");
-            } catch (Exception e) {
-                System.out.println(" Could not check ML server: " + e.getMessage());
-            }
-
-            String projectDir = System.getProperty("user.dir");
-            String[] pythonPaths = {
-                projectDir + "\\tts_env\\Scripts\\python.exe",
-                "python",
-                "python3"
-            };
-
-            String pythonExe = null;
-            for (String path : pythonPaths) {
-                java.io.File f = new java.io.File(path);
-                if (f.exists() || path.equals("python") || path.equals("python3")) {
-                    pythonExe = path;
-                    System.out.println("Using Python: " + path);
-                    break;
-                }
-            }
-            if (pythonExe == null) { System.err.println(" No Python executable found!"); return; }
-
-            String serverScript = projectDir + "\\ml_models\\maximum_ml_server.py";
-            if (!new java.io.File(serverScript).exists()) {
-                System.err.println(" Server script not found at: " + serverScript); return;
-            }
-
-            ProcessBuilder pb = new ProcessBuilder(pythonExe, serverScript);
-            pb.directory(new java.io.File(projectDir));
-            pb.redirectErrorStream(true);
-            pb.redirectOutput(new java.io.File(projectDir + "\\ml_server.log"));
-            mlServerProcess = pb.start();
-            System.out.println(" ML Server started (PID: " + mlServerProcess.pid() + ")");
-            System.out.println("   Waiting for server to be ready...");
-
-            for (int i = 0; i < 20; i++) {
-                Thread.sleep(500);
-                try {
-                    var response = testClient.send(testReq,
-                        java.net.http.HttpResponse.BodyHandlers.ofString());
-                    if (response.statusCode() == 200) {
-                        System.out.println(" ML Server ready after " + ((i + 1) * 500) + "ms");
-                        // Bug 9 fix: load predictions now that the server is confirmed ready
-                        loadMLPredictions();
-                        return;
-                    }
-                } catch (Exception ignored) {}
-            }
-            System.out.println(" ML Server started but not responding yet - check ml_server.log");
-
-        } catch (Exception e) {
-            System.err.println(" Could not auto-start ML server: " + e.getMessage());
-            e.printStackTrace();
-        }
-    }
     private void setWindowIcon(String... iconPaths) {
         try (MemoryStack stack = stackPush()) {
             GLFWImage.Buffer icons = GLFWImage.malloc(iconPaths.length, stack);
@@ -616,53 +566,6 @@ public class Application {
         }
     }
 
-    // =========================================================================
-    // ML PREDICTIONS
-    // Bug 9 fix: method is only called from startMLServer() after the server is
-    // confirmed healthy, never from init().
-    // =========================================================================
-    private void loadMLPredictions() {
-        if (mlClient == null || !mlClient.isServerAvailable()) {
-            System.out.println(" ML server not available");
-            return;
-        }
-
-        System.out.println(" Loading ML predictions...");
-
-        float[] historicalIce  = new float[47];
-        float[] historicalTemp = new float[47];
-        float[] historicalCO2  = new float[47];
-
-        for (int year = 1979; year <= 2025; year++) {
-            int idx = year - 1979;
-            historicalIce[idx]  = polarIceData.getSeptemberExtent(year, PolarIceData.NORTH);
-            historicalTemp[idx] = (float) (0.5 + (year - 1979) * 0.025);
-            historicalCO2[idx]  = (float) (339 + (year - 1979) * 1.8);
-        }
-
-        MLPrediction icePrediction = mlClient.predictIce(historicalIce, historicalTemp,
-            historicalCO2, 75);
-
-        if (icePrediction != null) {
-            System.out.println("\n Arctic Ice Predictions:");
-            System.out.println("   2030: " + String.format("%.2f", icePrediction.getPredictionForYear(2030)) + " M km²");
-            System.out.println("   2050: " + String.format("%.2f", icePrediction.getPredictionForYear(2050)) + " M km²");
-            System.out.println("   2075: " + String.format("%.2f", icePrediction.getPredictionForYear(2075)) + " M km²");
-            System.out.println("   2100: " + String.format("%.2f", icePrediction.getPredictionForYear(2100)) + " M km²");
-            storePredictions(icePrediction);
-        } else {
-            System.out.println(" Failed to get ice predictions");
-        }
-    }
-
-    private void storePredictions(MLPrediction icePrediction) {
-        if (polarIceData != null && icePrediction != null) {
-            polarIceData.setMLPredictions(icePrediction);
-            System.out.println(" ML predictions stored in PolarIceData");
-        }
-    }
-
-    // =========================================================================
     // PARTICLE CLICK
     // =========================================================================
     private void handleParticleClick() {
@@ -705,6 +608,7 @@ public class Application {
     // UPDATE
     // =========================================================================
     private void update(float dt) {
+        com.climasim.debug.RotationProbe.markStage("update-begin");
         mouseInput.input();
         handleCameraKeyboard(dt);
 
@@ -731,16 +635,18 @@ public class Application {
             && !ImGui.getIO().getWantCaptureMouse();
         boolean isFlying = camera.isFlyingToLocation();
 
-        if (shouldPause || isDragging || isFlying) globe.setEarthRotationSpeed(0.0f);
+        if (Boolean.getBoolean("climasim.debug.landmarkTest")
+                || shouldPause || isDragging || isFlying) globe.setEarthRotationSpeed(0.0f);
         else                                       globe.setEarthRotationSpeed(0.5f);
 
         if (polarIceCamera != null) polarIceCamera.update(dt);
 
+        globe.update(dt);
+        com.climasim.debug.RotationProbe.markStage("globe-update-complete");
+
         if (!celestialRenderer.isEnabled())
             mainSunPosition.set(computeSubsolarSunPosition());
         globe.setSunPosition(mainSunPosition);
-
-        globe.update(dt);
 
         if (celestialRenderer != null && celestialRenderer.isEnabled()) {
             celestialRenderer.update(dt);
@@ -750,8 +656,9 @@ public class Application {
             if (satelliteRenderer != null) satelliteRenderer.setEarthPosition(earthPos);
         }
 
+        StateManager sm = StateManager.getInstance();
+        ClimateModel.getInstance().update(sm.getSelectedYear());
         syncRendererStates();
-        ClimateModel.getInstance().update(StateManager.getInstance().getSelectedYear());
         if (satelliteRenderer  != null) satelliteRenderer.update(dt);
         if (cloudRenderer      != null) cloudRenderer.update(dt);
         if (blackHoleRenderer  != null) blackHoleRenderer.update(dt);
@@ -771,19 +678,16 @@ public class Application {
         double hourUTC   = utcNow.getHour() + utcNow.getMinute() / 60.0 + utcNow.getSecond() / 3600.0;
         double sunLat    = 23.45 * Math.sin(Math.toRadians(360.0 / 365.0 * (dayOfYear - 80)));
         double sunLon    = (12.0 - hourUTC) * 15.0;
-        double phi       = Math.toRadians(90.0 - sunLat);
-        double theta     = Math.toRadians(sunLon + 180.0);
-
         // This is the geographic direction, in Globe's LOCAL/object-space phi/theta
         // convention (see generateTextureBasedSphere()) — NOT world space yet.
-        float lx = (float) (Math.sin(phi) * Math.cos(theta));
-        float ly = (float)  Math.cos(phi);
-        float lz = (float) (Math.sin(phi) * Math.sin(theta));
+        Vector3f localSunDirection = com.climasim.globe.GeoMath.latLonToPosition(sunLat, sunLon, 1.0f);
 
         
+        // Keep the fallback sun direction in the same world-space orientation
+        // as the globe, including its current axial spin.
         org.joml.Vector4f worldDir = (globe != null)
-            ? globe.getTiltMatrix().transform(new org.joml.Vector4f(lx, ly, lz, 0f))
-            : new org.joml.Vector4f(lx, ly, lz, 0f);
+            ? globe.getModelMatrix().transform(new org.joml.Vector4f(localSunDirection, 0f))
+            : new org.joml.Vector4f(localSunDirection, 0f);
 
         return new Vector3f(worldDir.x, worldDir.y, worldDir.z).normalize().mul(MAIN_SUN_DISTANCE);
     }
@@ -794,6 +698,12 @@ public class Application {
     // =========================================================================
     private void syncRendererStates() {
         StateManager sm = StateManager.getInstance();
+        long forecastRevision = sm.getForecastConfigurationRevision();
+
+        if (polarIceRenderer != null && forecastRevision != lastPolarForecastRevision) {
+            polarIceRenderer.setYear(sm.getSelectedYear());
+            lastPolarForecastRevision = forecastRevision;
+        }
 
         // ── Heat map ─────────────────────────────────────────────────────────
         boolean wantHeat = (sm.getCurrentState() == AppState.TEMPERATURE_VISUALIZATION);
@@ -809,7 +719,7 @@ public class Application {
         if (blackHoleRenderer != null && blackHoleRenderer.isEnabled() != blackHoleWanted) {
             blackHoleRenderer.setEnabled(blackHoleWanted);
             if (blackHoleWanted) camera.startBlackHoleJourney();
-            else                  camera.returnToEarth();
+            else if (sm.getActiveViewMode().isSpaceMode()) camera.returnToEarth();
         }
 
         // ── Bug 2 + Bug 8: celestial renderer ────────────────────────────────
@@ -861,13 +771,21 @@ public class Application {
         // as the timeline played.
         {
             int yr = sm.getSelectedYear();
-            if (yr != lastGlobeYear) { globe.updateForYear(yr); lastGlobeYear = yr; }
+            if (yr != lastGlobeYear || forecastRevision != lastGlobeForecastRevision) {
+                globe.updateForYear(yr);
+                lastGlobeYear = yr;
+                lastGlobeForecastRevision = forecastRevision;
+            }
         }
 
         // ── Heat map data (only meaningful while enabled) ────────────────────
         if (heatMap.isEnabled()) {
             int yr = sm.getSelectedYear();
-            if (yr != lastHeatMapYear) { heatMap.updateForYear(yr); lastHeatMapYear = yr; }
+            if (yr != lastHeatMapYear || forecastRevision != lastHeatMapForecastRevision) {
+                heatMap.updateForYear(yr);
+                lastHeatMapYear = yr;
+                lastHeatMapForecastRevision = forecastRevision;
+            }
         }
 
         // ── Climate particle visualizer ──────────────────────────────────────
@@ -879,7 +797,11 @@ public class Application {
         // "particles not reacting to the timeline" symptom.
         if (particleVisualizer != null && particleVisualizer.isAnyLayerActive()) {
             int yr = sm.getSelectedYear();
-            if (yr != lastParticleYear) { particleVisualizer.updateForYear(yr); lastParticleYear = yr; }
+            if (yr != lastParticleYear || forecastRevision != lastParticleForecastRevision) {
+                particleVisualizer.updateForYear(yr);
+                lastParticleYear = yr;
+                lastParticleForecastRevision = forecastRevision;
+            }
         }
     }
 
@@ -904,19 +826,25 @@ public class Application {
     // =========================================================================
     private void render() {
         com.climasim.debug.RotationProbe.beginFrame();
+        com.climasim.debug.RotationProbe.markStage("render-begin");
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         int[] ww = new int[1], wh = new int[1];
         glfwGetFramebufferSize(window, ww, wh);
         glViewport(0, 0, ww[0], wh[0]);
         camera.updateProjection(ww[0], wh[0]);
+        camera.logCameraDiagnostic(mouseInput);
         UIManager.getInstance().setFramebufferSize(ww[0], wh[0]);
         fbWidth  = ww[0];
         fbHeight = wh[0];
+        frameGlobeModel = globe.getModelMatrix();
+        UIManager.getInstance().setGlobeModelSnapshot(frameGlobeModel);
 
-        AppState state = StateManager.getInstance().getCurrentState();
-        switch (state) {
-            case WELCOME: renderWelcomeScreen();     break;
-            default:      renderMainApplication();   break;
+        com.climasim.state.AppViewMode mode = StateManager.getInstance().getActiveViewMode();
+        if (Boolean.getBoolean("climasim.isolateGlobe")) {
+            renderMainApplication(frameGlobeModel);
+        } else {
+            if (mode == com.climasim.state.AppViewMode.WELCOME) renderWelcomeScreen(frameGlobeModel);
+            else renderMainApplication(frameGlobeModel);
         }
 
         UIManager.getInstance().render();
@@ -924,16 +852,14 @@ public class Application {
         glfwSwapBuffers(window);
     }
 
-    private void renderWelcomeScreen() {
+    private void renderWelcomeScreen(Matrix4f globeModel) {
         Matrix4f view = camera.getViewMatrix();
         Matrix4f proj = camera.getProjectionMatrix();
         if (skyboxRenderer  != null) skyboxRenderer.render(view, proj);
         if (celestialRenderer != null && celestialRenderer.isEnabled())
             celestialRenderer.render(view, proj);
-        renderer.renderGlobe(globe, camera, 0.7f);
-        globe.renderAtmosphere(view, proj);
-        if (satelliteRenderer != null && satelliteRenderer.isEnabled())
-            satelliteRenderer.render(view, proj);
+        renderer.renderGlobe(globe, camera, 0.7f, globeModel);
+        globe.renderAtmosphere(view, proj, globeModel);
     }
 
     private void renderMainSun(Matrix4f view, Matrix4f proj) {
@@ -941,56 +867,67 @@ public class Application {
         celestialRenderer.renderMainPanelSun(view, proj, mainSunPosition);
     }
 
-    private void renderMainApplication() {
+    private void renderMainApplication(Matrix4f globeModel) {
         Matrix4f view = camera.getViewMatrix();
         Matrix4f proj = camera.getProjectionMatrix();
+        com.climasim.state.AppViewMode mode = StateManager.getInstance().getActiveViewMode();
+        boolean climateOverlaysAllowed = mode.allowsClimateOverlays();
 
-        if (skyboxRenderer  != null) skyboxRenderer.render(view, proj);
-        if (celestialRenderer != null && celestialRenderer.isEnabled())
-            celestialRenderer.render(view, proj);
-
-        renderer.renderGlobe(globe, camera, 1.0f);
-
-        if (celestialRenderer == null || !celestialRenderer.isEnabled())
-            renderMainSun(view, proj);
-
-        globe.renderAtmosphere(view, proj);
-
-        if (blackHoleRenderer != null && blackHoleRenderer.isEnabled())
-            blackHoleRenderer.render(view, proj);
-
-        renderTemperatureClouds();
-        renderHeatMap();
-        renderClimateParticles();
-
-        if (polarIceRenderer != null && polarIceRenderer.isEnabled()) {
-            Vector3f sunPos = (celestialRenderer != null && celestialRenderer.isEnabled())
-                ? celestialRenderer.getSunPosition() : mainSunPosition;
-            Matrix4f gm = globe.getModelMatrix();
-            com.climasim.debug.RotationProbe.snapshot("polarice", gm, globe.getRotationY());
-            polarIceRenderer.render(camera.getViewMatrix(), camera.getProjectionMatrix(),
-                sunPos, globe.getModelMatrix());
+        if (Boolean.getBoolean("climasim.isolateGlobe")) {
+            renderer.renderGlobe(globe, camera, 1.0f, globeModel);
+            return;
         }
 
-        if (satelliteRenderer != null && satelliteRenderer.isEnabled())
+        if (skyboxRenderer  != null) skyboxRenderer.render(view, proj);
+        if (mode == com.climasim.state.AppViewMode.SPACE_JOURNEY
+                && celestialRenderer != null && celestialRenderer.isEnabled())
+            celestialRenderer.render(view, proj);
+
+        renderer.renderGlobe(globe, camera, 1.0f, globeModel);
+
+        if (climateOverlaysAllowed && (celestialRenderer == null || !celestialRenderer.isEnabled()))
+            renderMainSun(view, proj);
+
+        globe.renderAtmosphere(view, proj, globeModel);
+
+        if (mode == com.climasim.state.AppViewMode.BLACK_HOLE
+                && blackHoleRenderer != null && blackHoleRenderer.isEnabled())
+            blackHoleRenderer.render(view, proj);
+
+        if (climateOverlaysAllowed) {
+            renderTemperatureClouds(globeModel);
+            renderHeatMap(globeModel);
+            renderClimateParticles(globeModel);
+        }
+
+        if (mode == com.climasim.state.AppViewMode.POLAR_ICE
+                && polarIceRenderer != null && polarIceRenderer.isEnabled()) {
+            Vector3f sunPos = (celestialRenderer != null && celestialRenderer.isEnabled())
+                ? celestialRenderer.getSunPosition() : mainSunPosition;
+            com.climasim.debug.RotationProbe.snapshot("polarice", globeModel, globe.getRotationY());
+            polarIceRenderer.render(camera.getViewMatrix(), camera.getProjectionMatrix(),
+                sunPos, globeModel);
+        }
+
+        if (mode == com.climasim.state.AppViewMode.SATELLITE_KESSLER
+                && satelliteRenderer != null && satelliteRenderer.isEnabled())
             satelliteRenderer.render(view, proj);
 
-        if (StateManager.getInstance().getCurrentState() == AppState.TEMPERATURE_VISUALIZATION)
-            temperaturePanel.render3D(view, proj, 1.0f);
+        if (climateOverlaysAllowed
+                && StateManager.getInstance().getCurrentState() == AppState.TEMPERATURE_VISUALIZATION)
+            temperaturePanel.render3D(view, proj, 1.0f, globeModel);
     }
 
-    private void renderTemperatureClouds() {
+    private void renderTemperatureClouds(Matrix4f globeModel) {
         if (cloudRenderer == null || !cloudRenderer.isEnabled()) return;
-        Matrix4f gm = globe.getModelMatrix();
-        com.climasim.debug.RotationProbe.snapshot("clouds", gm, globe.getRotationY());
-        cloudRenderer.render(camera.getViewMatrix(), camera.getProjectionMatrix(), gm);
+        com.climasim.debug.RotationProbe.snapshot("clouds", globeModel, globe.getRotationY());
+        cloudRenderer.render(camera.getViewMatrix(), camera.getProjectionMatrix(), globeModel);
     }
 
-    private void renderHeatMap() {
+    private void renderHeatMap(Matrix4f globeModel) {
         if (heatMap == null || !heatMap.isEnabled() || heatMap.getParticleCount() == 0) return;
-        Matrix4f gm = globe.getModelMatrix();
-        com.climasim.debug.RotationProbe.snapshot("heatmap", gm, globe.getRotationY());
-        heatMap.render(camera.getViewMatrix(), camera.getProjectionMatrix(), gm);
+        com.climasim.debug.RotationProbe.snapshot("heatmap", globeModel, globe.getRotationY());
+        heatMap.render(camera.getViewMatrix(), camera.getProjectionMatrix(), globeModel);
     }
 
     /**
@@ -998,7 +935,7 @@ public class Application {
      * Previously a new native buffer was malloc'd and free'd every frame (~60 times/s),
      * causing GC pressure and native heap fragmentation.
      */
-    private void renderClimateParticles() {
+    private void renderClimateParticles(Matrix4f globeModel) {
         if (particleVisualizer == null || !particleVisualizer.isAnyLayerActive()) return;
         
         List<DataParticle> particles = particleVisualizer.getActiveParticles();
@@ -1006,7 +943,6 @@ public class Application {
 
         Matrix4f view       = camera.getViewMatrix();
         Matrix4f proj       = camera.getProjectionMatrix();
-        Matrix4f globeModel = globe.getModelMatrix();
         com.climasim.debug.RotationProbe.snapshot("particles", globeModel, globe.getRotationY());
 
         particleVisualizer.setGlobeModelMatrix(globeModel);
@@ -1093,17 +1029,9 @@ public class Application {
 
     // =========================================================================
     // CLEANUP
-    // Bug 10 fix: ML server is shut down FIRST, before any GL/audio cleanup.
     // =========================================================================
     private void cleanup() {
         System.out.println(" Cleaning up...");
-
-        // Bug 10: stop ML server before anything else so it doesn't receive
-        // requests from other subsystems during their own teardown.
-        if (mlServerProcess != null && mlServerProcess.isAlive()) {
-            mlServerProcess.destroy();
-            System.out.println(" ML Server stopped");
-        }
 
         if (narratorController != null) narratorController.shutdown();
         if (heatMap            != null) heatMap.cleanup();

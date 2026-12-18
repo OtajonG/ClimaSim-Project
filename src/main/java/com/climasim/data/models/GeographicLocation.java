@@ -59,13 +59,7 @@ public class GeographicLocation {
 
     // Convert to 3D globe coordinates (normalized -1 to 1)
     public float[] toGlobeCoordinates(float radius) {
-        float lat = (float) Math.toRadians(latitude);
-        float lon = (float) Math.toRadians(longitude);
-
-        float x = (float) (radius * Math.cos(lat) * Math.cos(lon));
-        float y = (float) (radius * Math.sin(lat));
-        float z = (float) (radius * Math.cos(lat) * Math.sin(lon));
-
-        return new float[] { x, y, z };
+        org.joml.Vector3f position = com.climasim.globe.GeoMath.latLonToPosition(latitude, longitude, radius);
+        return new float[] { position.x, position.y, position.z };
     }
 }

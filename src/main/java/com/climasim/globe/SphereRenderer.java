@@ -4,9 +4,11 @@ import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 
 import static org.lwjgl.opengl.GL11.GL_FLOAT;
+import static org.lwjgl.opengl.GL11.GL_CCW;
 import static org.lwjgl.opengl.GL11.GL_TRIANGLES;
 import static org.lwjgl.opengl.GL11.GL_UNSIGNED_INT;
 import static org.lwjgl.opengl.GL11.glDrawElements;
+import static org.lwjgl.opengl.GL11.glFrontFace;
 import static org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER;
 import static org.lwjgl.opengl.GL15.GL_ELEMENT_ARRAY_BUFFER;
 import static org.lwjgl.opengl.GL15.GL_STATIC_DRAW;
@@ -51,12 +53,10 @@ public class SphereRenderer {
         int idx = 0;
         for (int r = 0; r <= rings; r++) {
             for (int s = 0; s <= sectors; s++) {
-                double phi = java.lang.Math.PI * r / rings;
-                double theta = 2.0 * java.lang.Math.PI * s / sectors;
-                
-                float x = (float)(java.lang.Math.sin(phi) * java.lang.Math.cos(theta));
-                float y = (float)(java.lang.Math.cos(phi));
-                float z = (float)(java.lang.Math.sin(phi) * java.lang.Math.sin(theta));
+                var spherePosition = GeoMath.meshVertexPosition(r, s, rings, sectors, 1.0f);
+                float x = spherePosition.x;
+                float y = spherePosition.y;
+                float z = spherePosition.z;
                 
                 // Position
                 vertices[idx++] = x;
@@ -82,6 +82,8 @@ public class SphereRenderer {
                 int current = r * (sectors + 1) + s;
                 int next = current + sectors + 1;
                 
+                // Match GeoMath's north-to-south rows and eastward columns,
+                // so the visible outside of each sphere has outward CCW winding.
                 indices[indIdx++] = current;
                 indices[indIdx++] = next;
                 indices[indIdx++] = current + 1;
@@ -128,6 +130,7 @@ public class SphereRenderer {
      * Render the sphere
      */
     public void render() {
+        glFrontFace(GL_CCW);
         glBindVertexArray(vao);
         glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, 0);
         glBindVertexArray(0);

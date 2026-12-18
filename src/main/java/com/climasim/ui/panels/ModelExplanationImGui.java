@@ -1,6 +1,7 @@
 package com.climasim.ui.panels;
 
 import com.climasim.ml.MaximumPrediction;
+import com.climasim.ui.UIManager;
 import imgui.ImGui;
 import imgui.flag.ImGuiWindowFlags;
 import imgui.type.ImBoolean;
@@ -21,12 +22,7 @@ public class ModelExplanationImGui {
     public void render() {
         if (!showWindow || prediction == null) return;
         
-        ImGui.setNextWindowSize(600, 500, imgui.flag.ImGuiCond.Once);
-        ImGui.setNextWindowPos(
-            ImGui.getMainViewport().getWorkSizeX() * 0.5f - 300,
-            ImGui.getMainViewport().getWorkSizeY() * 0.5f - 250,
-            imgui.flag.ImGuiCond.Once
-        );
+        UIManager.applyPanelBounds(UIManager.getInstance().getUILayoutManager().get().rightContent);
         
         ImBoolean isOpen = new ImBoolean(true);
         
@@ -69,7 +65,7 @@ public class ModelExplanationImGui {
             for (int i = 0; i < features.length; i++) {
                 ImGui.text(features[i] + ":");
                 ImGui.sameLine(200);
-                ImGui.progressBar((float)importance[i], 300, 20, 
+                ImGui.progressBar((float)importance[i], ImGui.getContentRegionAvailX(), 20,
                                  String.format("%.0f%%", importance[i] * 100));
             }
             
@@ -77,7 +73,7 @@ public class ModelExplanationImGui {
             ImGui.separator();
             
             // Close button
-            if (ImGui.button("Close", 200, 30)) {
+            if (ImGui.button("Close", ImGui.getContentRegionAvailX(), 30)) {
                 showWindow = false;
             }
         }
@@ -93,7 +89,7 @@ public class ModelExplanationImGui {
         ImGui.pushStyleColor(imgui.flag.ImGuiCol.PlotHistogram, color[0], color[1], color[2], color[3]);
         ImGui.text(name + ":");
         ImGui.sameLine(120);
-        ImGui.progressBar((float)value, 300, 20, String.format("%.1f%%", percentage));
+        ImGui.progressBar((float)value, ImGui.getContentRegionAvailX(), 20, String.format("%.1f%%", percentage));
         ImGui.popStyleColor();
     }
 }

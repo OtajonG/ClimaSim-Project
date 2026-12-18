@@ -4,10 +4,13 @@ import com.climasim.data.DataManager;
 import com.climasim.data.models.ClimateTopic;
 import com.climasim.data.models.CountryCoordinates;
 import com.climasim.data.models.CountryEmissions;
+import com.climasim.data.models.CountryClimateProfile;
 import com.climasim.data.models.SolutionType;
 import com.climasim.state.AppState;
 import com.climasim.state.StateManager;
 import com.climasim.ui.UIManager;
+import com.climasim.ui.UILayoutManager;
+import com.climasim.ui.ClimateIssueOption;
 import com.climasim.visualization.ClimateParticleVisualizer;
 import com.climasim.visualization.ClimateParticleVisualizer.DataParticle;
 
@@ -41,15 +44,22 @@ public class LocationInsightPanel {
 
     private final DataManager dataManager;
     private final ClimateParticleVisualizer visualizer;
+    private DataParticle pinnedParticle;
+    private String cachedProfileKey;
+    private CountryClimateProfile cachedProfile;
 
     public LocationInsightPanel(ClimateParticleVisualizer visualizer) {
         this.dataManager = DataManager.getInstance();
         this.visualizer  = visualizer;
     }
 
+    public void pinParticle(DataParticle particle) { pinnedParticle = particle; }
+    public void clearPinnedParticle() { pinnedParticle = null; }
+    public boolean hasPinnedParticle() { return pinnedParticle != null; }
+
     public void render(float threeViewX, float threeViewY, float threeViewW, float threeViewH) {
-        if (visualizer == null) return;
-        DataParticle p = visualizer.getSelectedParticle();
+        if (visualizer == null || threeViewW <= 0.0f || threeViewH < 80.0f) return;
+        DataParticle p = pinnedParticle != null ? pinnedParticle : visualizer.getSelectedParticle();
 
         ImGuiViewport vp = ImGui.getMainViewport();
         float vpY = vp.getWorkPosY();
@@ -66,20 +76,22 @@ public class LocationInsightPanel {
         float desiredH = (p == null) ? 130f : 440f;
         float h = Math.min(desiredH, vpY + vpH - y - margin - 60f); // leave room for the Controls bar
         if (h < 100f) return;
+        x = threeViewX;
+        y = threeViewY;
+        panelW = threeViewW;
+        h = threeViewH;
 
         org.joml.Vector3f accent = getCategoryColor(p != null ? p.dataType : null);
         float pulse = 0.85f + 0.15f * (float) Math.sin(ImGui.getTime() * 2.0);
 
-        ImGui.setNextWindowPos(x, y);
-        ImGui.setNextWindowSize(panelW, h);
-        ImGui.setNextWindowBgAlpha(0.95f);
+        UIManager.applyPanelBounds(new UILayoutManager.Rect(x, y, panelW, h));
         // everything below this line (style pushes, begin/end, try/finally) is unchanged
 
         ImGui.pushStyleColor(ImGuiCol.Border, accent.x * pulse, accent.y * pulse, accent.z * pulse, 0.9f);
-        ImGui.pushStyleVar(ImGuiStyleVar.WindowRounding, 12f);
+        ImGui.pushStyleVar(ImGuiStyleVar.WindowRounding, 8f);
         ImGui.pushStyleVar(ImGuiStyleVar.WindowBorderSize, 1.5f);
         ImGui.pushStyleVar(ImGuiStyleVar.WindowPadding, 18f, 16f);
-        ImGui.pushStyleVar(ImGuiStyleVar.FrameRounding, 6f);
+        ImGui.pushStyleVar(ImGuiStyleVar.FrameRounding, 8f);
         ImGui.pushStyleVar(ImGuiStyleVar.ItemSpacing, 8f, 10f);
 
         // try/finally so every push above is guaranteed exactly one matching
@@ -88,6 +100,12 @@ public class LocationInsightPanel {
         try {
             int flags = ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoTitleBar;
             if (!ImGui.begin("Location Insight", flags)) {
+                return;
+            }
+
+            if (ImGui.button("[X] Close Insight")) {
+                clearPinnedParticle();
+                if (visualizer != null) visualizer.clearSelection();
                 return;
             }
 
@@ -133,10 +151,11 @@ public class LocationInsightPanel {
         ImGui.spacing();
 
         // ── Country + population context (real World Bank-derived data) ───
-        String iso3 = resolveIso3(p);
-        String countryName = iso3 != null ? CountryCoordinates.getInstance().getCountryFullName(iso3) : null;
+        CountryClimateProfile profile = profileFor(p, year);
+        String iso3 = profile.countryCode();
+        String countryName = profile.countryName();
 
-        if (countryName != null) {
+        if (iso3 != null && countryName != null) {
             boolean exact = "Country Emissions".equals(p.dataType);
             ImGui.bulletText((exact ? "Country: " : "Nearest country (approx.): ") + countryName);
 
@@ -164,6 +183,7 @@ public class LocationInsightPanel {
         ImGui.spacing();
         ImGui.separator();
         ImGui.spacing();
+        renderCountryClimateProfile(profile, p);
         ImGui.textWrapped(p.description);
 
         ImGui.spacing();
@@ -195,6 +215,49 @@ public class LocationInsightPanel {
         return CountryCoordinates.getInstance().findNearestCountry(p.lat, p.lon);
     }
 
+    private CountryClimateProfile profileFor(DataParticle particle, int year) {
+        String key = particle.location + "|" + particle.lat + "|" + particle.lon + "|" + year;
+        if (!key.equals(cachedProfileKey)) {
+            cachedProfile = dataManager.getCountryClimateProfile(
+                particle.location, particle.lat, particle.lon, year);
+            cachedProfileKey = key;
+        }
+        return cachedProfile;
+    }
+
+    private void renderCountryClimateProfile(CountryClimateProfile profile, DataParticle particle) {
+        ImGui.spacing();
+        ImGui.separator();
+        if (!ImGui.collapsingHeader("Connected Country & Issue Profile",
+                imgui.flag.ImGuiTreeNodeFlags.DefaultOpen)) return;
+
+        ImGui.text(profile.countryName() + (profile.countryCode() == null ? "" : " (" + profile.countryCode() + ")"));
+        if (Double.isFinite(profile.emissionsMtCo2e()))
+            ImGui.bulletText(String.format(java.util.Locale.ROOT, "CO2e: %.1f Mt (%d)",
+                profile.emissionsMtCo2e(), profile.emissionsYear()));
+        if (Double.isFinite(profile.perCapitaTonnesCo2e()))
+            ImGui.bulletText(String.format(java.util.Locale.ROOT, "Per capita: %.2f tonnes CO2e",
+                profile.perCapitaTonnesCo2e()));
+        if (Double.isFinite(profile.globalSharePercent()))
+            ImGui.bulletText(String.format(java.util.Locale.ROOT,
+                "Global share: %.2f%% (CAT country totals)", profile.globalSharePercent()));
+        ImGui.bulletText("Emissions trend: " + profile.emissionsTrend());
+        ImGui.textDisabled(profile.yearNote());
+
+        for (CountryClimateProfile.ClimateIndicator indicator : profile.indicators()) {
+            ImGui.separator();
+            ImGui.textWrapped(indicator.issueName() + ": " + indicator.value());
+            String dateAndScope = (indicator.dataYear() == null ? "" : "Data year " + indicator.dataYear() + " | ")
+                + indicator.scope();
+            ImGui.textDisabled(dateAndScope);
+            ClimateIssueOption option = ClimateIssueOption.forPanel(indicator.issueKey());
+            if (option != null && ImGui.button("View on Globe: " + option.label(),
+                    ImGui.getContentRegionAvailX(), 24.0f)) {
+                UIManager.getInstance().activateClimateIssue(option.panelName(), option.particleLayer(), particle);
+            }
+        }
+    }
+
     public static SolutionType mapDataTypeToSolutionType(String dataType) {
         if (dataType == null) return SolutionType.TECHNOLOGY;
         String t = dataType.toLowerCase();
@@ -212,14 +275,7 @@ public class LocationInsightPanel {
         return SolutionType.TECHNOLOGY;
     }
     public static ClimateTopic mapDataTypeToClimateTopic(String dataType) {
-        if (dataType == null) return ClimateTopic.WARMING;
-        String t = dataType.toLowerCase();
-        if (t.contains("temperature") || t.contains("country emissions")) return ClimateTopic.WARMING;
-        if (t.contains("forest") || t.contains("deforestation"))          return ClimateTopic.DEFORESTATION;
-        if (t.contains("sea level"))                                     return ClimateTopic.SEA_LEVEL;
-        if (t.contains("co2") || t.contains("ocean"))                    return ClimateTopic.CO2_OCEAN;
-        if (t.contains("extreme weather"))                               return ClimateTopic.EXTREME_WEATHER;
-        return ClimateTopic.WARMING;
+        return DataManager.getInstance().resolveClimateTopic(dataType);
     }
 
     /** Maps a data type to an accent color used for the title, the border

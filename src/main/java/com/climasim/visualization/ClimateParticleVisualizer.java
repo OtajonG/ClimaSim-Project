@@ -362,7 +362,7 @@ public class ClimateParticleVisualizer {
 
         double lossPercent;
         double currentArea;
-        if (svc != null) {
+        if (year <= 2025 && svc != null) {
             DeforestationData def = svc.getDeforestationData();
             if (def != null) {
                 currentArea = def.getForestArea(Math.min(year, 2025));
@@ -419,7 +419,7 @@ public class ClimateParticleVisualizer {
         seaLevelParticles.clear();
 
         double riseMM;
-        if (svc != null) {
+        if (year <= 2025 && svc != null) {
             SeaLevelData sl = svc.getSeaLevelData();
             riseMM = sl != null ? sl.getSeaLevelChange(year) : extrapolateSeaLevel(year);
         } else {
@@ -500,7 +500,10 @@ public class ClimateParticleVisualizer {
         } else {
             // Future years — use average recent count + known hotspot locations
             int baseCount   = ewd.getDisasterCount(2024);
-            int projected   = (int)(baseCount * (1.0 + (year - 2024) * 0.015));
+            ClimatePrediction forecast = ClimateModel.getInstance().getCurrentPrediction();
+            int projected = forecast != null && forecast.getExtremeWeatherEvents() > 0
+                ? forecast.getExtremeWeatherEvents()
+                : (int)(baseCount * (1.0 + (year - 2024) * 0.015));
             float severity  = normalizeDiseasterCount(projected);
 
             // Known disaster hotspots
@@ -564,7 +567,7 @@ public class ClimateParticleVisualizer {
         co2Particles.clear();
 
         double co2Level;
-        if (svc != null) {
+        if (year <= 2025 && svc != null) {
             CO2Data co2 = svc.getCO2Data();
             co2Level = co2 != null ? co2.getCO2Level(year) : extrapolateCO2(year);
         } else {
@@ -615,11 +618,15 @@ public class ClimateParticleVisualizer {
         oceanPHParticles.clear();
 
         double pH;
-        if (svc != null) {
+        if (year <= 2025 && svc != null) {
+            Double observedPH = DataManager.getInstance().getOceanPHForYear(year);
             OceanPHData phData = svc.getOceanPHData();
-            pH = phData != null ? phData.getPH(year) : 8.1 - (year - 1980) * 0.001;
+            pH = observedPH != null ? observedPH
+                : phData != null ? phData.getPH(year) : 8.1 - (year - 1980) * 0.001;
         } else {
-            pH = 8.1 - (year - 1980) * 0.001;
+            ClimatePrediction forecast = ClimateModel.getInstance().getCurrentPrediction();
+            pH = forecast != null && Double.isFinite(forecast.getOceanPH())
+                ? forecast.getOceanPH() : 8.1 - (year - 1980) * 0.001;
         }
 
         // Ocean measurement stations
@@ -1007,14 +1014,7 @@ public class ClimateParticleVisualizer {
     }
 
     private Vector3f latLonToCartesian(float lat, float lon, float radius) {
-        double phi   = Math.toRadians(90.0 - lat);
-        double theta = Math.toRadians(lon + 180.0);
-        float r = radius + 0.04f;
-        return new Vector3f(
-            r * (float)(Math.sin(phi) * Math.cos(theta)),
-            r * (float) Math.cos(phi),
-            r * (float)(Math.sin(phi) * Math.sin(theta))
-        );
+        return com.climasim.globe.GeoMath.latLonToPosition(lat, lon, radius + 0.04f);
     }
 
     private Continent latLonToContinent(float lat, float lon) {

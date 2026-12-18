@@ -25,11 +25,26 @@ public class Solution {
     private String sector;
     private String cluster;
     private java.util.List<String> climateAdaptationBenefits = new java.util.ArrayList<>();
+    private String adoptionUnit;
+    private String adoptionCurrent;
+    private String adoptionAchievableRange;
+    private String environmentBenefits;
+    private String humanWellbeingBenefits;
 
     public void setCluster(String cluster) { this.cluster = cluster; }
     public String getCluster() { return cluster; }
     public void setClimateAdaptationBenefits(java.util.List<String> b) { this.climateAdaptationBenefits = b; }
     public java.util.List<String> getClimateAdaptationBenefits() { return climateAdaptationBenefits; }
+    public void setAdoptionUnit(String value) { this.adoptionUnit = value; }
+    public String getAdoptionUnit() { return adoptionUnit; }
+    public void setAdoptionCurrent(String value) { this.adoptionCurrent = value; }
+    public String getAdoptionCurrent() { return adoptionCurrent; }
+    public void setAdoptionAchievableRange(String value) { this.adoptionAchievableRange = value; }
+    public String getAdoptionAchievableRange() { return adoptionAchievableRange; }
+    public void setEnvironmentBenefits(String value) { this.environmentBenefits = value; }
+    public String getEnvironmentBenefits() { return environmentBenefits; }
+    public void setHumanWellbeingBenefits(String value) { this.humanWellbeingBenefits = value; }
+    public String getHumanWellbeingBenefits() { return humanWellbeingBenefits; }
 
     // Add these setter methods
     public void setGhgReductionLow(double ghgReductionLow) {

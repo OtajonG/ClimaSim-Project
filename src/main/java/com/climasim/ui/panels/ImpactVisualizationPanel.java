@@ -10,6 +10,8 @@ import com.climasim.data.models.Solution;
 import com.climasim.data.models.YearlyClimateData;
 import com.climasim.state.AppState;
 import com.climasim.state.StateManager;
+import com.climasim.ui.UIManager;
+import com.climasim.ui.UILayoutManager;
 
 import imgui.ImGui;
 import imgui.flag.ImGuiCol;
@@ -39,27 +41,14 @@ public class ImpactVisualizationPanel {
             lastSolution = selectedSolution;
         }
         ClimateIssue selectedIssue = stateManager.getSelectedIssue();
-        ImGui.setNextWindowPos(10, 10);
-        ImGui.setNextWindowSize(700, 100);
-
-        if (ImGui.begin("Solution Impact Visualization", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove)) {
-            String displayName = "Climate Solutions";
-            if (selectedSolution != null) {
-                displayName = selectedSolution.getName();
-            } else if (selectedIssue != null) {
-                displayName = selectedIssue.getTitle() + " Solutions";
-            }
-
-            ImGui.text(" " + displayName + " - Real Impact Projections");
-            ImGui.separator();
-            ImGui.text("Data-driven analysis based on current climate science");
-        }
-        ImGui.end();
-
-        ImGui.setNextWindowPos(10, 120);
-        ImGui.setNextWindowSize(700, 500);
+        UIManager.applyPanelBounds(UIManager.getInstance().getUILayoutManager().get().rightContent);
 
         if (ImGui.begin("Impact Analysis", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove)) {
+            String displayName = selectedSolution != null ? selectedSolution.getName()
+                : selectedIssue != null ? selectedIssue.getTitle() + " Solutions" : "Climate Solutions";
+            ImGui.text(displayName + " - Real Impact Projections");
+            ImGui.textDisabled("Data-driven analysis based on current climate science");
+            ImGui.separator();
             
             if (selectedSolution != null) {
                 renderSolutionImpact(selectedSolution);
@@ -72,28 +61,21 @@ public class ImpactVisualizationPanel {
             ImGui.spacing();
 
             ImGui.pushStyleColor(ImGuiCol.Button, 0.7f, 0.2f, 0.2f, 1.0f);
-            if (ImGui.button(" Donate to Support", 200, 35)) {
+            float actionWidth = UILayoutManager.buttonWidth(ImGui.getContentRegionAvailX(), 2,
+                ImGui.getStyle().getItemSpacingX());
+            if (ImGui.button("Donate to Support", actionWidth, 35)) {
                 stateManager.setState(AppState.DONATION_VIEW);
             }
             ImGui.popStyleColor();
 
             ImGui.sameLine();
 
-            if (ImGui.button(" Try Another Solution", 200, 35)) {
+            if (ImGui.button("Try Another Solution", actionWidth, 35)) {
                 stateManager.setState(AppState.SOLUTIONS_VIEW);
             }
         }
         ImGui.end();
 
-        ImGui.setNextWindowPos(10, ImGui.getMainViewport().getWorkSizeY() - 60);
-        ImGui.setNextWindowSize(250, 50);
-
-        if (ImGui.begin("Navigation##impact", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize)) {
-            if (ImGui.button("Back to Solutions")) {
-                stateManager.setState(AppState.SOLUTIONS_VIEW);
-            }
-        }
-        ImGui.end();
     }
     /** Drawdown-only estimate — used when ClimateDataService (or its CO2/sea-level
      *  getters) aren't available, so we fall back to Drawdown reduction data alone
